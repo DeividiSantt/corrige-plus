@@ -12,8 +12,8 @@ Implementação estrutural funcional em 24/07/2026. O pipeline lê imagens com O
 4. O caminho segue `{organization_id}/{user_id}/{exam_id}/{batch_id}/{file_id}.ext`.
 5. A rota autenticada `/api/correction/dispatch` valida o proprietário.
 6. O servidor cria URL assinada com validade de cinco minutos e chama o FastAPI com `CORRECTION_API_KEY`.
-7. O FastAPI mede qualidade, corrige perspectiva, lê QR e bolhas e devolve respostas/confiança.
-8. A rota web valida o token, avaliação e duplicidade, persiste respostas e cria `review_items`.
+7. O FastAPI mede qualidade, corrige perspectiva e lê o QR localmente. O leitor de respostas pode ser OpenCV (`ANSWER_READER=opencv`) ou OpenAI (`ANSWER_READER=openai`). No modo OpenAI, somente recortes normalizados das alternativas são enviados pelo backend à Responses API; a resposta não contém confiança calibrada.
+8. A rota web valida o token, avaliação e duplicidade, persiste respostas e cria `review_items`. Leituras OpenAI sempre ficam pendentes de revisão humana nesta primeira versão.
 9. A tela do lote consulta estados a cada quatro segundos e encerra o polling ao finalizar.
 
 ## Estados utilizados
@@ -38,7 +38,13 @@ CORRECTION_API_KEY=
 ALLOWED_ORIGINS=http://127.0.0.1:3000
 FILE_RETENTION_HOURS=24
 MAX_IMAGE_SIZE_MB=15
+ANSWER_READER=opencv
+OPENAI_API_KEY=
+OPENAI_MODEL=gpt-6.1-sol
+OPENAI_TIMEOUT_SECONDS=90
 ```
+
+Para habilitar o leitor OpenAI no serviço FastAPI, configure `ANSWER_READER=openai`, `OPENAI_API_KEY` e, opcionalmente, `OPENAI_MODEL`/`OPENAI_TIMEOUT_SECONDS` como segredos/variáveis do ambiente de execução. Não configure a chave OpenAI no frontend. O modo padrão continua OpenCV; uma falha da OpenAI não cai silenciosamente para uma leitura diferente. A leitura OpenAI requer aplicar a migration `202610020018_openai_answer_reader.sql` antes de processar respostas com esse modo.
 
 Limpeza:
 
