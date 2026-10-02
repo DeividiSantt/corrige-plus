@@ -27,6 +27,7 @@ Deno.serve(async (request) => {
       .from("processing_files")
       .update({
         storage_key: null,
+        ai_read_result: null,
         deleted_at: new Date().toISOString(),
         deletion_reason: "retention_expired",
         final_status_before_deletion: file.status,

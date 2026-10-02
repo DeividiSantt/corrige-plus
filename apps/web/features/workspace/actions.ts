@@ -467,6 +467,7 @@ export async function deleteProcessingFileAction(formData: FormData) {
       final_status_before_deletion: file.status,
       storage_key: null,
       file_hash: null,
+      ai_read_result: null,
       status: "purged",
       purged_at: now,
     })
@@ -637,6 +638,7 @@ export async function deleteAllCorrectionUploadsAction() {
         deletion_reason: "user_requested_photo_cleanup",
         storage_key: null,
         file_hash: null,
+        ai_read_result: null,
         status: "purged",
         purged_at: now,
       })

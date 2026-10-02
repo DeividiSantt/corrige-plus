@@ -10,8 +10,8 @@
 | `apps/web/lib` | Ambiente, clientes Supabase e utilitários transversais |
 | `packages/config` | Configuração de produto compartilhada |
 | `packages/shared-types` | Tipos de domínio compartilhados entre pacotes JavaScript |
-| `services/correction-api/app` | API Python, configuração e serviços de processamento |
-| `services/correction-api/tests` | Testes isolados da API e armazenamento temporário |
+| `apps/web/features/correction` | Leitor OpenAI server-side, lotes e relatório experimental |
+| `supabase/functions` | Rotinas agendadas de limpeza temporária |
 | `supabase/migrations` | Evolução versionada do schema e das políticas RLS |
 | `supabase/seed.sql` | Dados exclusivamente locais e reproduzíveis |
 | `docs` | Arquitetura, operação, decisões e fluxo de desenvolvimento |
@@ -28,4 +28,3 @@
 ## Convenção de novos módulos
 
 Ao adicionar uma funcionalidade, prefira `features/<nome>/actions.ts`, `schemas.ts`, `services.ts` e componentes específicos. Crie um pacote novo somente se houver consumo real por mais de um aplicativo.
-

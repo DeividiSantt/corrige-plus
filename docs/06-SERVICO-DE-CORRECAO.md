@@ -1,41 +1,11 @@
-# Serviço de correção
+# Leitura experimental por IA
 
-## Estado atual
+O processamento atual é uma rota server-side do Next.js, não um serviço OpenCV separado. Ela verifica sessão, organização, turma e arquivo temporário; então envia a imagem original para a OpenAI Responses API usando `OPENAI_API_KEY` e `OPENAI_MODEL` no servidor.
 
-O FastAPI possui `GET /health`, armazenamento temporário local e contratos reservados para o processamento. Os endpoints abaixo exigem `X-API-Key`, mas retornam `501 NOT_IMPLEMENTED_STAGE_6` até o motor OpenCV ser desenvolvido:
+A resposta estruturada é validada antes de persistir. Questões legíveis recebem uma alternativa; questões em branco, múltiplas ou incertas têm estados explícitos. O QR é ignorado para identidade. O modelo nunca associa um nome transcrito ao cadastro de alunos.
 
-- `POST /v1/process-sheet`
-- `POST /v1/process-batch`
-- `GET /v1/jobs/{job_id}`
-- `POST /v1/validate-layout`
+A pontuação é calculada localmente pelo gabarito da avaliação, fica marcada como preliminar e não altera `answer_sheets` ou `detected_answers`. O PDF do lote é distinto da exportação oficial.
 
-Isso é deliberado: nenhuma nota ou resposta simulada pode ser tratada como resultado real.
+O endpoint usa `store: false`; ainda assim, o arquivo original é transmitido ao provedor OpenAI para análise. Considere privacidade e autorização dos dados antes de processar fotos reais. Não registre chaves, tokens QR, URLs assinadas, nomes ou imagens em logs.
 
-## Pipeline planejado
-
-1. Validar formato, tamanho, autorização e idempotência.
-2. Decodificar a imagem com limites de memória.
-3. Corrigir orientação e avaliar nitidez, iluminação e corte.
-4. Ler o token opaco do QR Code e buscar o cartão autorizado.
-5. Encontrar quatro marcadores de canto.
-6. Aplicar transformação de perspectiva e normalização.
-7. Converter para cinza, reduzir ruído e binarizar.
-8. Medir preenchimento nas regiões conhecidas.
-9. Classificar marcada, vazia, múltipla, incerta, rasurada ou inválida.
-10. Calcular confiança; mandar incertezas para revisão humana.
-11. Comparar com o gabarito versionado e calcular a nota.
-12. Persistir metadados temporários e agendar a exclusão dos artefatos.
-
-## Armazenamento
-
-`LocalTemporaryStorage` gera nomes aleatórios, restringe caminhos à raiz resolvida, preserva somente extensão segura e elimina arquivos vencidos. Uma interface equivalente permitirá S3, R2 ou storage de outro provedor sem alterar o pipeline.
-
-Nunca sirva a pasta temporária como diretório público. Downloads devem passar por autorização e usar URL curta/assinada ou streaming autenticado.
-
-## Erros esperados
-
-Os códigos comuns estão em `packages/shared-types`: QR ausente ou inválido, cartão inexistente, marcadores ausentes, imagem desfocada/escura/cortada, formato inválido, duplicidade e erro de processamento. Mensagens para o professor devem sugerir uma ação; logs técnicos usam correlação, sem dados sensíveis.
-
-## Critérios antes de ativar
-
-Construir corpus sintético e fotografado, definir métricas por categoria, testar repetição idempotente, limitar concorrência/memória e assegurar que caso incerto nunca vire acerto/erro silenciosamente. A Etapa 6 do roadmap contém o aceite completo.
+Os testes de contrato mockam a Responses API. A qualidade deve ser medida com cartões anotados manualmente, estratificados por imagem nítida, inclinada, apagada, sombra e rotação. Não use resultados automáticos prévios como gabarito de avaliação.

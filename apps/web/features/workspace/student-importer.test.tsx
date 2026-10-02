@@ -16,6 +16,7 @@ const actionMock = vi.hoisted(() =>
     };
   }),
 );
+const routerMock = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
 
 vi.mock("@/features/workspace/actions", () => ({
   importStudentsAction: actionMock,
@@ -23,6 +24,10 @@ vi.mock("@/features/workspace/actions", () => ({
 
 vi.mock("@/features/workspace/student-import-state", () => ({
   initialStudentImportState: { status: "idle" },
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => routerMock,
 }));
 
 import { StudentImporter } from "@/features/workspace/student-importer";
@@ -58,7 +63,7 @@ describe("StudentImporter", () => {
 
   it("mantém o envio desabilitado sem planilha", () => {
     renderImporter();
-    expect(screen.getByRole("button", { name: "Selecionar planilha" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Selecionar arquivo" })).toBeDisabled();
   });
 
   it("mostra leitura, prévia e habilita o envio somente quando estiver pronto", async () => {
@@ -69,8 +74,8 @@ describe("StudentImporter", () => {
       ["", "001246", 2],
     ]);
 
-    fireEvent.change(screen.getByLabelText("Planilha"), { target: { files: [file] } });
-    expect(screen.getByRole("status")).toHaveTextContent("Lendo planilha…");
+    fireEvent.change(screen.getByLabelText("Arquivo de alunos"), { target: { files: [file] } });
+    expect(screen.getByRole("status")).toHaveTextContent("Lendo arquivo…");
 
     await screen.findByText("Ana Clara");
     expect(screen.getByText("Nome não informado.")).toBeInTheDocument();
@@ -85,14 +90,14 @@ describe("StudentImporter", () => {
       ["1", "teste@exemplo.com"],
     ]);
 
-    fireEvent.change(screen.getByLabelText("Planilha"), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText("Arquivo de alunos"), { target: { files: [file] } });
 
     expect(
       await screen.findByText(
-        "Não foi possível identificar as colunas da planilha. Use Nome, Matrícula e Número da chamada.",
+        "Não foi possível identificar alunos neste arquivo. Em PDF, use um arquivo com texto selecionável e alunos numerados.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Selecionar planilha" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Selecionar arquivo" })).toBeDisabled();
   });
 
   it("envia somente o payload válido e mostra o resumo da ação", async () => {
@@ -101,7 +106,7 @@ describe("StudentImporter", () => {
       ["Nome", "Matrícula", "Número da chamada"],
       ["Ana Clara", "001245", 1],
     ]);
-    fireEvent.change(screen.getByLabelText("Planilha"), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText("Arquivo de alunos"), { target: { files: [file] } });
     const submit = await screen.findByRole("button", { name: "Importar 1 aluno" });
     fireEvent.click(submit);
 

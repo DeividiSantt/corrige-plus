@@ -27,7 +27,6 @@ const navigation = [
   { label: "Exportações", href: "/dashboard/exportacoes" as Route, icon: ClipboardTextIcon },
   { label: "Histórico", href: "/dashboard/historico-cartoes" as Route, icon: ClipboardTextIcon },
   { label: "Revisão", href: "/dashboard/revisao", icon: WarningCircleIcon },
-  { label: "Teste de correção", href: "/dashboard/teste-correcao", icon: ScanIcon },
 ] as const;
 
 const actions = [

@@ -1,70 +1,46 @@
 # CORRIGE+
 
-SaaS para organizar avaliações e corrigir cartões-resposta por imagem. O projeto está na **Etapa 1 — Fundação**. Não há motor de correção OpenCV funcional ainda; os endpoints correspondentes retornam `501 NOT_IMPLEMENTED_STAGE_6` de forma intencional.
+Aplicação para organizar avaliações e fazer uma leitura experimental de cartões-resposta fotografados. No fluxo atual, o backend Next.js envia a imagem original à OpenAI, apresenta as respostas e o nome que a visão conseguiu ler e permite exportar um PDF por lote. Essa leitura é preliminar: não identifica o aluno cadastrado e não altera notas oficiais.
 
-## Arquitetura atual
+## Arquitetura
 
-- `apps/web`: Next.js 16, React 19, TypeScript e Tailwind CSS.
-- `services/correction-api`: FastAPI e armazenamento temporário local.
-- `packages/config`: nome, rotas e limites compartilhados.
-- `packages/shared-types`: contratos TypeScript comuns.
-- `supabase`: migrations PostgreSQL, RLS, trigger de cadastro e seed local.
-- `docs`: catálogo técnico e fluxo oficial de criação.
+- `apps/web`: Next.js, interface e rota server-side que acessa Supabase e OpenAI.
+- `packages/config` e `packages/shared-types`: contratos compartilhados.
+- `supabase`: esquema, políticas RLS, migrações e funções de limpeza.
+- `docs`: arquitetura, operação, privacidade e decisões do produto.
 
-Fotos, diagnósticos, respostas detectadas e exportações são temporários. O prazo padrão é 24 horas e o arquivo entregue ao professor é a fonte oficial do resultado.
+O leitor OpenCV/API separada foi retirado do fluxo atual. O ponto de recuperação está na branch `backup/pre-openai-reader-20261002` (commit `8fc7f28`).
 
-## Pré-requisitos
+## Configuração local
 
-- Node.js 22 ou superior.
-- pnpm 11.
-- Python 3.12 ou superior.
-- Supabase CLI e Docker somente para executar a infraestrutura local completa.
+Use Node.js 22+ e pnpm 11. Copie `apps/web/.env.example` para `apps/web/.env.local` e configure Supabase e `OPENAI_API_KEY`. `OPENAI_API_KEY` é segredo de servidor; nunca use o prefixo `NEXT_PUBLIC_`. O modelo pode ser definido em `OPENAI_MODEL` (padrão `gpt-6-luna`).
 
-## Configuração
-
-1. Copie `.env.example` para `.env` e `apps/web/.env.local`.
-2. Troque todos os valores `replace-with-*` pelas credenciais do projeto local ou hospedado.
-3. Use uma chave longa e aleatória em `CORRECTION_API_KEY`.
-4. Instale as dependências:
+Instale as dependências e inicie a aplicação:
 
 ```bash
 pnpm install
-python -m pip install -r services/correction-api/requirements-dev.txt
-```
-
-## Execução local
-
-Web:
-
-```bash
 pnpm dev
 ```
 
-API, em outro terminal:
+O app abre em `http://localhost:3000`. O comando `pnpm dev:correction` agora é um alias do servidor Next.js; não há serviço Python separado.
 
-```bash
-pnpm api:run
-```
+## Migrações
 
-O frontend abre em `http://localhost:3000`; a API responde em `http://localhost:8000/health` e documenta seus contratos em `http://localhost:8000/docs`.
+O novo relatório salva a leitura em `processing_files.ai_read_result`, separada das tabelas oficiais de resultados. Antes de testar com um banco Supabase, aplique as migrações pendentes no ambiente escolhido, começando por desenvolvimento. Nenhuma migração remota é aplicada automaticamente por este repositório.
 
-Sem credenciais do Supabase, o dashboard mostra somente a prévia de desenvolvimento. Em produção, a área privada exige configuração e sessão válidas.
-
-## Validação
+## Verificação
 
 ```bash
 pnpm lint
 pnpm typecheck
 pnpm test
 pnpm build
-pnpm api:test
-supabase db reset
-docker compose config
 ```
 
-Os dois últimos comandos dependem de Supabase CLI e Docker instalados. Nunca considere uma etapa concluída sem registrar quais verificações realmente foram executadas.
+Os testes automatizados usam respostas simuladas e não consomem créditos da OpenAI. Imagens reais enviadas pelo professor são transmitidas ao serviço OpenAI pelo backend; confirme que isso é permitido para os dados dos alunos antes de usá-las. A visão pode errar, principalmente em fotos inclinadas, apagadas ou com sombra: confira avisos no PDF.
 
-## Documentação
+## Recuperação
 
-Comece pelo [catálogo](./docs/README.md), siga o [roadmap de criação](./docs/11-ROADMAP.md) e consulte a [política de retenção](./docs/13-RETENCAO-E-ENTREGA-DE-RESULTADOS.md) antes de alterar arquivos ou resultados.
+Para voltar à versão anterior, consulte a branch de snapshot acima. Não aplique `git reset --hard` no estado atual; use uma operação Git controlada após avaliar as alterações.
 
+Consulte [`docs/README.md`](./docs/README.md) para a documentação técnica.
