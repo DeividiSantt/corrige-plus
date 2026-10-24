@@ -284,15 +284,15 @@ export function UploadPanel({
         className="rounded-xl border border-primary/20 bg-primary-soft/50 p-4"
       >
         <p className="font-semibold text-foreground">
-          A primeira correção pode levar um pouco mais de tempo
+          A API pode levar até 2 minutos para acordar
         </p>
         <p className="mt-1 text-sm text-muted-foreground">
-          Se o serviço ficou alguns minutos sem uso, ele precisa ser ativado antes de começar.
-          Depois, os cartões serão analisados em uma fila controlada para evitar falhas por demora; você poderá acompanhar o andamento nesta tela.
+          Se estiver dormindo, o site tentará acordá-la automaticamente por até 2 minutos.
+          Depois, os cartões seguem em uma fila controlada; acompanhe o andamento nesta tela.
         </p>
         {submitting && (
           <p className="mt-2 text-sm font-medium text-primary">
-            Preparando o lote e enviando as imagens… isso pode levar alguns instantes.
+            Enviando as imagens e aguardando a API, se necessário… a inicialização pode levar até 2 minutos.
           </p>
         )}
       </section>

@@ -1,10 +1,9 @@
 import "server-only";
 
 export const EXPECTED_PIPELINE_VERSION = "opencv-omr-v1.0";
-// Serviços gratuitos podem precisar de alguns segundos para sair do modo de
-// espera. A primeira requisição acorda o serviço; estas tentativas evitam que
-// um cartão seja marcado como falho enquanto ele ainda está inicializando.
-const HEALTH_CHECK_MAX_WAIT_MS = 75_000;
+// Serviços gratuitos podem levar até dois minutos para sair do modo de espera.
+// A primeira requisição os acorda; estas tentativas evitam falha prematura.
+const HEALTH_CHECK_MAX_WAIT_MS = 120_000;
 const HEALTH_CHECK_REQUEST_TIMEOUT_MS = 15_000;
 const HEALTH_CHECK_RETRY_DELAYS_MS = [1_500, 3_000, 5_000, 8_000, 10_000];
 
