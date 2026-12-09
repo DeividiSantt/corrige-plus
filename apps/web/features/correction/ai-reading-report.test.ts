@@ -8,8 +8,8 @@ describe("AI reading PDF", () => {
       status: "review_required",
       error_message: null,
       ai_read_result: {
-        reader_source: "openai",
-        model: "gpt-6-luna",
+        reader_source: "ollama",
+        model: "qwen2.5vl:3b",
         student_name: "Ana Silva",
         name_status: "readable",
         answers: [

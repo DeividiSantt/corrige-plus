@@ -28,7 +28,7 @@ function extensionOf(name: string) {
 }
 
 async function pdfText(data: ArrayBuffer) {
-  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const pdfjs = await import("pdfjs-dist/legacy/webpack.mjs");
   const document = await pdfjs.getDocument({ data: new Uint8Array(data) }).promise;
   const pages: string[] = [];
   for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {

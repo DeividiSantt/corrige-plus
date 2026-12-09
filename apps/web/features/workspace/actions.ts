@@ -7,6 +7,7 @@ import { workspaceData } from "@/features/workspace/data";
 import { createStudentImportPlan } from "@/features/workspace/student-import-plan";
 import { parseMultiClassImportPayload } from "@/features/workspace/multi-class-import-schema";
 import { parseStudentsPayload } from "@/features/workspace/student-import-schema";
+import { DEFAULT_SUBJECTS, normalizeSubjectName, subjectComparisonKey } from "@/features/workspace/subjects";
 
 export type StudentImportActionState = {
   status: "idle" | "error" | "success";
@@ -21,6 +22,11 @@ export type StudentImportActionState = {
 };
 
 export type MultiClassImportActionState = {
+  status: "idle" | "error" | "success";
+  message?: string;
+};
+
+export type SubjectActionState = {
   status: "idle" | "error" | "success";
   message?: string;
 };
@@ -53,6 +59,45 @@ export async function createClassAction(formData: FormData) {
   const { error } = await supabase.from("classes").insert({ organization_id: organizationId, created_by: userId, name: input.name, grade: input.grade, school_year: input.schoolYear, shift: input.shift, subject: input.subject || null });
   if (error) throw new Error(error.message);
   revalidatePath("/dashboard/turmas");
+}
+
+export async function createSubjectAction(
+  _previousState: SubjectActionState,
+  formData: FormData,
+): Promise<SubjectActionState> {
+  const parsed = z.object({ name: z.string().trim().min(2, "Informe uma matéria com pelo menos 2 caracteres.").max(120, "Use no máximo 120 caracteres.") }).safeParse({ name: formData.get("name") });
+  if (!parsed.success) return { status: "error", message: parsed.error.issues[0]?.message || "Confira o nome da matéria." };
+
+  const { supabase, userId, organizationId } = await context();
+  const normalizedName = normalizeSubjectName(parsed.data.name);
+  if (DEFAULT_SUBJECTS.some((subject) => subjectComparisonKey(subject) === subjectComparisonKey(parsed.data.name))) {
+    return { status: "error", message: "Essa matéria já está na lista padrão." };
+  }
+
+  const { data: existingSubjects, error: existingSubjectsError } = await supabase
+    .from("organization_subjects")
+    .select("name")
+    .eq("organization_id", organizationId);
+  if (existingSubjectsError?.code === "42P01" || existingSubjectsError?.code === "PGRST205") return { status: "error", message: "O cadastro ainda não está ativo no banco. Aplique a migration organization_subjects e tente novamente." };
+  if (existingSubjectsError) return { status: "error", message: "Não foi possível verificar as matérias cadastradas. Tente novamente." };
+  if ((existingSubjects ?? []).some((subject) => subjectComparisonKey(subject.name) === subjectComparisonKey(parsed.data.name))) {
+    return { status: "error", message: "Essa matéria já foi cadastrada nesta instituição." };
+  }
+
+  const { error } = await supabase.from("organization_subjects").insert({
+    organization_id: organizationId,
+    created_by: userId,
+    name: parsed.data.name,
+    normalized_name: normalizedName,
+  });
+  if (error?.code === "23505") return { status: "error", message: "Essa matéria já foi cadastrada nesta instituição." };
+  if (error) return { status: "error", message: "Não foi possível cadastrar a matéria. Tente novamente." };
+
+  revalidatePath("/dashboard/materias");
+  revalidatePath("/dashboard/desempenho");
+  revalidatePath("/dashboard/turmas");
+  revalidatePath("/dashboard/avaliacoes");
+  return { status: "success", message: `Matéria “${parsed.data.name}” cadastrada.` };
 }
 
 export async function deleteClassAction(formData: FormData) {
@@ -755,63 +800,77 @@ export async function setManualAnswerResultAction(formData: FormData) {
     }, { onConflict: "review_item_id" });
   if (calibrationError) throw new Error("A resposta foi atualizada, mas o exemplo de calibração não pôde ser salvo. Tente novamente.");
 
-  const { error: reviewUpdateError } = await supabase
-    .from("review_items")
-    .update({ status: "resolved", resolved_at: now, resolved_by: userId })
-    .eq("id", item.id);
-  if (reviewUpdateError) throw new Error("A resposta foi atualizada, mas a revisão não pôde ser concluída.");
-
-  const [{ data: answers, error: answersError }] = await Promise.all([
-    supabase
-      .from("detected_answers")
-      .select("question_number,result")
-      .eq("answer_sheet_id", item.answer_sheet_id),
-  ]);
-  if (answersError) throw new Error("A decisão foi salva, mas não foi possível recalcular a nota.");
-
-  const { data: questions, error: questionsError } = await supabase
-    .from("exam_questions")
-    .select("question_number,score_value,is_cancelled")
-    .eq("exam_version_id", sheet.exam_version_id);
-  if (questionsError) throw new Error("A decisão foi salva, mas não foi possível consultar o gabarito.");
-
-  const scoreByQuestion = new Map((questions || []).map((question) => [question.question_number, Number(question.score_value || 0)]));
-  const correct = (answers || []).filter((item) => item.result === "correct").length;
-  const incorrect = (answers || []).filter((item) => item.result === "incorrect").length;
-  const blank = (answers || []).filter((item) => item.result === "blank").length;
-  const score = (answers || []).reduce(
-    (total, item) => total + (item.result === "correct" ? scoreByQuestion.get(item.question_number) || 0 : 0),
-    0,
-  );
-  const { count: pendingCount, error: pendingError } = await supabase
-    .from("review_items")
-    .select("id", { count: "exact", head: true })
-    .eq("answer_sheet_id", item.answer_sheet_id)
-    .eq("status", "pending");
-  if (pendingError) throw new Error("A decisão foi salva, mas não foi possível concluir a revisão.");
-
-  const { error: sheetUpdateError } = await supabase
-    .from("answer_sheets")
-    .update({
-      score,
-      correct_answers: correct,
-      incorrect_answers: incorrect,
-      blank_answers: blank,
-      review_required: Boolean(pendingCount),
-      status: pendingCount ? "review_required" : "confirmed",
-      // `confirmed` is a lifecycle status of the answer sheet.  The
-      // result-status enum records that the teacher changed the automatic
-      // classification, so it must remain a valid enum value here.
-      result_status: pendingCount ? "review_required" : "manually_changed",
-      manually_changed: true,
-      processed_at: now,
-    })
-    .eq("id", item.answer_sheet_id)
-    .eq("organization_id", organizationId);
-  if (sheetUpdateError) throw new Error("A decisão foi salva, mas a nota não pôde ser atualizada.");
+  const { error: resolveError } = await supabase.rpc("resolve_manual_answer_review", {
+    p_answer_sheet_id: item.answer_sheet_id,
+    p_review_item_id: item.id,
+  });
+  if (resolveError) {
+    throw new Error("A marcação foi salva, mas a revisão não pôde ser finalizada. Tente salvar a decisão novamente.");
+  }
 
   revalidatePath("/dashboard/revisao");
   revalidatePath("/dashboard/resultados");
   revalidatePath("/dashboard/exportacoes");
   revalidatePath("/dashboard/historico-cartoes");
+}
+
+export async function saveExamQuestionSkillsAction(formData: FormData) {
+  const input = z.object({
+    examId: z.string().uuid(),
+    examVersionId: z.string().uuid(),
+    questionNumbers: z.string().transform((value, context) => {
+      try {
+        return z.array(z.number().int().min(1).max(50)).parse(JSON.parse(value));
+      } catch {
+        context.addIssue({ code: "custom", message: "Lista de questões inválida." });
+        return z.NEVER;
+      }
+    }),
+  }).parse({
+    examId: formData.get("examId"),
+    examVersionId: formData.get("examVersionId"),
+    questionNumbers: formData.get("questionNumbers"),
+  });
+
+  const mappings = input.questionNumbers.map((questionNumber) => {
+    const names = String(formData.get(`skills_${questionNumber}`) || "")
+      .split(/\r?\n/)
+      .map((name) => name.trim())
+      .filter(Boolean);
+    const codes = String(formData.get(`bncc_${questionNumber}`) || "")
+      .split(/\r?\n/)
+      .map((code) => code.trim());
+
+    if (names.length > 12 || names.some((name) => name.length < 2 || name.length > 180)) {
+      throw new Error(`Revise as habilidades da questão ${questionNumber}; use até 12 nomes com 2 a 180 caracteres.`);
+    }
+    if (codes.some((code) => code.length > 40)) {
+      throw new Error(`Revise o código BNCC da questão ${questionNumber}; limite de 40 caracteres.`);
+    }
+    if (codes.slice(names.length).some(Boolean)) {
+      throw new Error(`Informe uma habilidade para cada código BNCC da questão ${questionNumber}.`);
+    }
+
+    const skills = names.map((name, index) => ({ name, bnccCode: codes[index] || null }));
+    const seen = new Set<string>();
+    return {
+      questionNumber,
+      skills: skills.filter((skill) => {
+        const key = skill.name.toLocaleLowerCase("pt-BR");
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      }),
+    };
+  });
+
+  const { supabase } = await context();
+  const { error } = await supabase.rpc("save_exam_question_skills", {
+    p_exam_version_id: input.examVersionId,
+    p_mappings: mappings,
+  });
+  if (error) throw new Error("Não foi possível salvar as habilidades. Confira seu acesso à avaliação e tente novamente.");
+
+  revalidatePath(`/dashboard/avaliacoes/${input.examId}/gabarito`);
+  redirect(`/dashboard/avaliacoes/${input.examId}/gabarito?habilidades=salvas`);
 }

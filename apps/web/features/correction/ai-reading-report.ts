@@ -8,7 +8,7 @@ export type AIReadAnswer = {
 };
 
 export type AIReadResult = {
-  reader_source: "openai";
+  reader_source: "openai" | "ollama";
   model: string;
   student_name: string | null;
   name_status: "readable" | "unreadable" | "ambiguous";

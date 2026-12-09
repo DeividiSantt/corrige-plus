@@ -19,9 +19,12 @@ import {
   formatFileSize,
   MAX_FILES_PER_BATCH,
   MAX_FILE_SIZE_BYTES,
+  hasMinimumSheetResolution,
   MIN_IMAGE_HEIGHT,
   MIN_IMAGE_WIDTH,
 } from "./config";
+import { detectAnswerSheetOrientation, normalizeImageFile, rotateImageFile } from "./orient-answer-sheet";
+import type { SheetRotation } from "./sheet-orientation";
 
 type ExamOption = {
   id: string;
@@ -36,6 +39,9 @@ type SelectedFile = {
   file: File;
   preview: string;
   error?: string;
+  orientation: "automatic" | "manual";
+  rotation: SheetRotation;
+  orientationConfirmed: boolean;
   status: "ready" | "uploading" | "uploaded" | "processing" | "processed" | "failed";
 };
 
@@ -60,7 +66,7 @@ async function imageDimensions(file: File) {
   });
 }
 
-async function validateFile(file: File) {
+async function validateFile(file: File, checkDimensions = true) {
   if (!file.size) return "O arquivo está vazio.";
   const extension = `.${file.name.split(".").pop()?.toLowerCase()}`;
   if (
@@ -71,9 +77,11 @@ async function validateFile(file: File) {
   }
   if (file.size > MAX_FILE_SIZE_BYTES) return "Esta imagem ultrapassa o limite de 12 MB.";
   try {
-    const dimensions = await imageDimensions(file);
-    if (dimensions.width < MIN_IMAGE_WIDTH || dimensions.height < MIN_IMAGE_HEIGHT) {
-      return `A resolução é muito baixa. Use pelo menos ${MIN_IMAGE_WIDTH} × ${MIN_IMAGE_HEIGHT} px.`;
+    if (checkDimensions) {
+      const dimensions = await imageDimensions(file);
+      if (!hasMinimumSheetResolution(dimensions.width, dimensions.height)) {
+        return `A resolução é muito baixa. Use pelo menos ${MIN_IMAGE_WIDTH} × ${MIN_IMAGE_HEIGHT} px.`;
+      }
     }
   } catch (error) {
     return error instanceof Error ? error.message : "O arquivo não é uma imagem válida.";
@@ -104,7 +112,7 @@ export function UploadPanel({
   const cameraInput = useRef<HTMLInputElement>(null);
   const exam = exams.find((item) => item.id === examId);
   const selectedClass = exam?.classes.find((item) => item.id === classId);
-  const validFiles = useMemo(() => files.filter((item) => !item.error), [files]);
+  const validFiles = useMemo(() => files.filter((item) => !item.error && item.orientationConfirmed), [files]);
 
   async function addFiles(list: FileList | File[]) {
     const incoming = Array.from(list);
@@ -114,15 +122,38 @@ export function UploadPanel({
     }
     const existingNames = new Set(files.map((item) => item.file.name.toLowerCase()));
     const additions: SelectedFile[] = [];
-    for (const file of incoming) {
+    setMessage(`Analisando orientação local de ${incoming.length} imagem(ns)…`);
+    for (const [index, file] of incoming.entries()) {
+      setMessage(`Analisando orientação: ${index + 1}/${incoming.length}…`);
       const duplicate = existingNames.has(file.name.toLowerCase());
-      const error = duplicate ? "Já existe um arquivo com este nome no lote." : await validateFile(file);
+      let error = duplicate ? "Já existe um arquivo com este nome no lote." : await validateFile(file, false);
+      let preparedFile = file;
+      let orientation: SelectedFile["orientation"] = "manual";
+      let rotation: SheetRotation = 0;
+      let orientationConfirmed = false;
+      if (!error) {
+        try {
+          const decision = await detectAnswerSheetOrientation(file);
+          if (decision.status === "automatic") {
+            rotation = decision.rotation;
+            preparedFile = await normalizeImageFile(file, rotation);
+            error = await validateFile(preparedFile);
+            orientation = "automatic";
+            orientationConfirmed = !error;
+          }
+        } catch (orientationError) {
+          error = orientationError instanceof Error ? orientationError.message : "Não foi possível analisar a orientação desta imagem.";
+        }
+      }
       existingNames.add(file.name.toLowerCase());
       additions.push({
         id: crypto.randomUUID(),
-        file,
-        preview: URL.createObjectURL(file),
+        file: preparedFile,
+        preview: URL.createObjectURL(preparedFile),
         error,
+        orientation,
+        rotation,
+        orientationConfirmed,
         status: "ready",
       });
     }
@@ -136,6 +167,41 @@ export function UploadPanel({
       if (target) URL.revokeObjectURL(target.preview);
       return current.filter((item) => item.id !== id);
     });
+  }
+
+  async function rotateManualImage(id: string) {
+    const current = files.find((item) => item.id === id);
+    if (!current) return;
+    try {
+      const rotated = await rotateImageFile(current.file, 90);
+      const preview = URL.createObjectURL(rotated);
+      URL.revokeObjectURL(current.preview);
+      setFiles((items) => items.map((item) => item.id === id
+        ? { ...item, file: rotated, preview, orientation: "manual", rotation: ((item.rotation + 90) % 360) as SheetRotation, orientationConfirmed: false, error: undefined }
+        : item));
+    } catch (error) {
+      setFiles((items) => items.map((item) => item.id === id
+        ? { ...item, error: error instanceof Error ? error.message : "Não foi possível girar a imagem." }
+        : item));
+    }
+  }
+
+  async function confirmManualOrientation(id: string) {
+    const current = files.find((item) => item.id === id);
+    if (!current) return;
+    try {
+      const normalized = await normalizeImageFile(current.file, 0);
+      const error = await validateFile(normalized);
+      const preview = URL.createObjectURL(normalized);
+      URL.revokeObjectURL(current.preview);
+      setFiles((items) => items.map((item) => item.id === id
+        ? { ...item, file: normalized, preview, error, orientationConfirmed: !error }
+        : item));
+    } catch (error) {
+      setFiles((items) => items.map((item) => item.id === id
+        ? { ...item, error: error instanceof Error ? error.message : "Não foi possível normalizar esta imagem." }
+        : item));
+    }
   }
 
   async function upload() {
@@ -273,8 +339,8 @@ export function UploadPanel({
       <section className="rounded-xl bg-primary-soft p-5">
         <h2 className="font-bold text-primary">Antes de fotografar</h2>
         <p className="mt-2 max-w-3xl text-sm text-foreground">
-          Fotografe o cartão inteiro, mantenha os quatro marcadores e o QR Code visíveis, evite
-          sombras e reflexos e deixe o celular paralelo ao papel.
+          Fotografe o cartão inteiro, mantenha os quatro marcadores visíveis, evite sombras e
+          reflexos e deixe o celular paralelo ao papel. A orientação será analisada localmente.
         </p>
       </section>
 
@@ -382,6 +448,23 @@ export function UploadPanel({
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold">{item.file.name}</p>
                   <p className="text-sm text-muted-foreground">{formatFileSize(item.file.size)}</p>
+                  {item.orientation === "automatic" && <p className="mt-1 text-sm font-medium text-success">Orientação corrigida automaticamente</p>}
+                  {item.orientation === "automatic" && !item.error && <button type="button" onClick={() => void rotateManualImage(item.id)} disabled={submitting} className="mt-1 min-h-9 rounded-lg border px-3 text-sm font-semibold">Corrigir rotação manualmente</button>}
+                  {item.orientation === "manual" && item.orientationConfirmed && (
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-medium text-success">Orientação confirmada manualmente</p>
+                      <button type="button" onClick={() => void rotateManualImage(item.id)} disabled={submitting} className="min-h-9 rounded-lg border px-3 text-sm font-semibold">Girar 90°</button>
+                    </div>
+                  )}
+                  {item.orientation === "manual" && !item.orientationConfirmed && !item.error && (
+                    <div className="mt-2 space-y-2">
+                      <p className="text-sm font-medium text-warning">Não foi possível confirmar a orientação com segurança. Gire a prévia até o cartão ficar em pé e confirme.</p>
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" onClick={() => void rotateManualImage(item.id)} disabled={submitting} className="min-h-9 rounded-lg border px-3 text-sm font-semibold">Girar 90°</button>
+                        <button type="button" onClick={() => void confirmManualOrientation(item.id)} disabled={submitting} className="min-h-9 rounded-lg bg-primary px-3 text-sm font-semibold text-white">Confirmar orientação</button>
+                      </div>
+                    </div>
+                  )}
                   {item.error && <p className="mt-1 text-sm font-medium text-danger">{item.error}</p>}
                   {item.status === "uploaded" && <p className="mt-1 flex items-center gap-1 text-sm font-medium text-success"><CheckCircleIcon /> Enviado</p>}
                   {item.status === "uploading" && <p className="mt-1 text-sm font-medium text-info">Enviando…</p>}

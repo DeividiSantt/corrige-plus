@@ -118,7 +118,7 @@ export function isAuthEntryPath(path: string) {
 }
 
 export function isPublicAuthPath(path: string) {
-  return path === "/" || authPublicRoutes.has(path) || path.startsWith("/auth/");
+  return path === "/" || path === "/demo" || path.startsWith("/demo/") || authPublicRoutes.has(path) || path.startsWith("/auth/");
 }
 
 export function resendButtonLabel(pending: boolean, cooldown: number) {

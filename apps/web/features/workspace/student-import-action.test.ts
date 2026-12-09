@@ -133,8 +133,8 @@ function createSupabaseScenario(scenario: SupabaseScenario = {}) {
   };
   const supabase = {
     auth: {
-      async getUser() {
-        return { data: { user: { id: "user-1" } } };
+      async getClaims() {
+        return { data: { claims: { sub: "user-1" } } };
       },
     },
     from(table: string) {

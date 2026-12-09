@@ -2,7 +2,7 @@
 
 Data: 2026-10-21
 
-Status: revisão técnica aprovada com ajustes; aguardando nova revisão deste documento antes da implementação.
+Status: aprovado para implementação após revisão técnica e aprovação da composição visual em página única.
 
 ## Objetivo
 

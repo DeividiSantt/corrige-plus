@@ -3,10 +3,12 @@ import type { Route } from "next";
 import {
   ArrowRightIcon,
   BooksIcon,
+  BookOpenTextIcon,
   CheckCircleIcon,
   ClipboardTextIcon,
   ClockIcon,
   BuildingIcon,
+  ChartBarIcon,
   GraduationCapIcon,
   ScanIcon,
   SignOutIcon,
@@ -22,6 +24,8 @@ import { OrganizationSwitcher } from "@/features/workspace/organization-switcher
 const navigation = [
   { label: "Turmas", href: "/dashboard/turmas", icon: BooksIcon },
   { label: "Alunos", href: "/dashboard/alunos", icon: StudentIcon },
+  { label: "Desempenho", href: "/dashboard/desempenho" as Route, icon: ChartBarIcon },
+  { label: "Acompanhamento", href: "/dashboard/acompanhamento" as Route, icon: BookOpenTextIcon },
   { label: "Avaliações", href: "/dashboard/avaliacoes", icon: ClipboardTextIcon },
   { label: "Corrigir provas", href: "/dashboard/corrigir-provas", icon: ScanIcon },
   { label: "Exportações", href: "/dashboard/exportacoes" as Route, icon: ClipboardTextIcon },
@@ -51,9 +55,7 @@ const actions = [
 ] as const;
 
 export default async function DashboardPage() {
-  const { supabase, organizationId, profile: currentProfile, memberships } = await workspaceData();
-  const { data: auth } = await supabase.auth.getUser();
-  const userId = auth.user!.id;
+  const { supabase, organizationId, userId, email, profile: currentProfile, memberships } = await workspaceData();
   const [
     { data: profile },
     { count: classCount },
@@ -104,7 +106,7 @@ export default async function DashboardPage() {
       .limit(3),
   ]);
 
-  const teacherName = String(profile?.full_name || auth.user?.email?.split("@")[0] || "Professor");
+  const teacherName = String(profile?.full_name || email?.split("@")[0] || "Professor");
   const isSchoolAdmin = currentProfile.role === "organization_admin" || currentProfile.role === "platform_admin";
   const navigationWithSchool = [
     { label: isSchoolAdmin ? "Escola e equipe" : "Minha escola", href: "/dashboard/escola" as Route, icon: BuildingIcon },

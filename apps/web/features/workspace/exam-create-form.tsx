@@ -1,6 +1,8 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import type { Route } from "next";
 import { useFormStatus } from "react-dom";
 import { MinusIcon, PlusIcon } from "@phosphor-icons/react";
 import { createExamAction } from "@/features/workspace/actions";
@@ -14,7 +16,7 @@ type SubjectBlock = {
 const questionTotalOptions = [10, 20, 30, 40, 50];
 const alternatives = ["A", "B", "C", "D", "E"];
 
-function SubmitButton({ complete, hasClasses }: { complete: boolean; hasClasses: boolean }) {
+function SubmitButton({ complete, hasClasses, hasSubjects }: { complete: boolean; hasClasses: boolean; hasSubjects: boolean }) {
   const { pending } = useFormStatus();
 
   return (
@@ -22,12 +24,12 @@ function SubmitButton({ complete, hasClasses }: { complete: boolean; hasClasses:
       disabled={!complete || pending}
       className="h-11 w-full rounded-lg bg-primary font-semibold text-white transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
     >
-      {pending ? "Salvando avaliação..." : complete ? "Criar avaliação e continuar" : !hasClasses ? "Selecione ao menos uma turma" : "Preencha o gabarito para continuar"}
+      {pending ? "Salvando avaliação..." : complete ? "Criar avaliação e continuar" : !hasClasses ? "Selecione ao menos uma turma" : !hasSubjects ? "Selecione a matéria" : "Preencha o gabarito para continuar"}
     </button>
   );
 }
 
-export function ExamCreateForm({ classes }: { classes: { id: string; name: string; subject: string | null }[] }) {
+export function ExamCreateForm({ classes, subjects }: { classes: { id: string; name: string; subject: string | null }[]; subjects: string[] }) {
   const [selectedClassIds, setSelectedClassIds] = useState<string[]>([]);
   const [isMultidisciplinary, setIsMultidisciplinary] = useState(false);
   const [primarySubject, setPrimarySubject] = useState("");
@@ -42,7 +44,8 @@ export function ExamCreateForm({ classes }: { classes: { id: string; name: strin
   const allBlocksValid = blocks.length >= 2 && blocks.every((block) => block.subject.trim().length >= 2 && block.questionCount > 0);
   const totalIsSupported = questionTotalOptions.includes(totalQuestions);
   const answered = useMemo(() => answers.filter(Boolean).length, [answers]);
-  const complete = selectedClassIds.length > 0 && totalIsSupported && (!isMultidisciplinary || allBlocksValid) && answers.length === totalQuestions && answers.every(Boolean);
+  const hasSubjects = isMultidisciplinary ? allBlocksValid : primarySubject.length > 0;
+  const complete = selectedClassIds.length > 0 && totalIsSupported && hasSubjects && answers.length === totalQuestions && answers.every(Boolean);
 
   function resizeAnswers(nextTotal: number) {
     setAnswers((current) => [
@@ -140,13 +143,10 @@ export function ExamCreateForm({ classes }: { classes: { id: string; name: strin
         {!isMultidisciplinary && (
           <label className="text-sm font-semibold">
             Disciplina
-            <input
-              required
-              value={primarySubject}
-              onChange={(event) => setPrimarySubject(event.target.value)}
-              placeholder="Ex.: Matemática"
-              className="mt-2 h-11 w-full rounded-lg border border-border px-3"
-            />
+          <select required value={primarySubject} onChange={(event) => setPrimarySubject(event.target.value)} className="mt-2 h-11 w-full rounded-lg border border-border bg-background px-3 font-normal">
+            <option value="" disabled>Selecione uma matéria</option>
+            {subjects.map((subject) => <option key={subject} value={subject}>{subject}</option>)}
+          </select>
           </label>
         )}
         <label className="text-sm font-semibold">
@@ -174,6 +174,7 @@ export function ExamCreateForm({ classes }: { classes: { id: string; name: strin
             <p className="mt-1 max-w-xl text-sm text-muted-foreground">
               Ative somente se esta prova tiver mais de uma disciplina. Exemplo: Matemática com 10 questões e Biologia com 10 questões.
             </p>
+            <Link target="_blank" rel="noreferrer" href={"/dashboard/materias" as Route} className="mt-2 inline-block text-sm font-semibold text-primary">Cadastrar outra matéria (nova aba)</Link>
           </div>
           <label className="inline-flex min-h-11 items-center gap-3 text-sm font-semibold">
             <input type="checkbox" checked={isMultidisciplinary} onChange={(event) => changeMode(event.target.checked)} className="size-4 accent-primary" />
@@ -204,7 +205,10 @@ export function ExamCreateForm({ classes }: { classes: { id: string; name: strin
                     </div>
                     <label className="block text-sm font-semibold">
                     Matéria
-                      <input value={block.subject} onChange={(event) => updateBlock(block.id, "subject", event.target.value)} placeholder="Ex.: Matemática" className="mt-2 block h-11 w-full rounded-lg border border-border px-3" />
+                      <select required value={block.subject} onChange={(event) => updateBlock(block.id, "subject", event.target.value)} className="mt-2 block h-11 w-full rounded-lg border border-border bg-background px-3 font-normal">
+                        <option value="" disabled>Selecione uma matéria</option>
+                        {subjects.map((subject) => <option key={subject} value={subject}>{subject}</option>)}
+                      </select>
                     </label>
                     <label className="block text-sm font-semibold">
                       Quantidade de questões
@@ -252,7 +256,7 @@ export function ExamCreateForm({ classes }: { classes: { id: string; name: strin
         </div>
       </section>
 
-      <SubmitButton complete={complete} hasClasses={selectedClassIds.length > 0} />
+      <SubmitButton complete={complete} hasClasses={selectedClassIds.length > 0} hasSubjects={hasSubjects} />
     </form>
   );
 }

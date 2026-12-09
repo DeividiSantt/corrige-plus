@@ -5,13 +5,16 @@ import { deleteExamAction } from "@/features/workspace/actions";
 import { ConfirmDeleteForm } from "@/features/workspace/confirm-delete-form";
 import { classNameFromRelation } from "@/features/workspace/class-relation";
 import { workspaceData } from "@/features/workspace/data";
+import { DEFAULT_SUBJECTS, mergeSubjectOptions } from "@/features/workspace/subjects";
 
 export default async function ExamsPage() {
   const { supabase, organizationId } = await workspaceData();
-  const [{ data: classes }, { data: exams }] = await Promise.all([
+  const [{ data: classes }, { data: exams }, { data: customSubjects }] = await Promise.all([
     supabase.from("classes").select("id,name,subject").eq("organization_id", organizationId).eq("status", "active").order("name"),
     supabase.from("exams").select("id,title,subject,total_questions,total_score,status,classes(name)").eq("organization_id", organizationId).is("deleted_at", null).order("created_at", { ascending: false }),
+    supabase.from("organization_subjects").select("name").eq("organization_id", organizationId).order("name"),
   ]);
+  const subjects = mergeSubjectOptions([...DEFAULT_SUBJECTS], customSubjects?.map((subject) => subject.name) ?? [], classes?.map((item) => item.subject) ?? [], exams?.map((exam) => exam.subject) ?? []);
   const examIds = (exams || []).map((exam) => exam.id);
   const { data: examClasses } = examIds.length
     ? await supabase.from("exam_classes").select("exam_id,class_id,classes(name)").in("exam_id", examIds)
@@ -36,7 +39,7 @@ export default async function ExamsPage() {
             </div>
           )) : <div className="p-8"><p className="font-semibold">Você ainda não criou nenhuma avaliação.</p><p className="mt-1 text-sm text-muted-foreground">Crie a primeira avaliação ao lado e comece pelo gabarito visual.</p></div>}
         </section>
-        <ExamCreateForm classes={(classes || []).map((item) => ({ id: item.id, name: item.name, subject: item.subject }))} />
+        <ExamCreateForm classes={(classes || []).map((item) => ({ id: item.id, name: item.name, subject: item.subject }))} subjects={subjects} />
       </div>
     </main>
   );

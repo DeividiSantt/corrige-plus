@@ -9,8 +9,7 @@ export default async function CorrectionUploadPage({
   searchParams: Promise<{ avaliacao?: string }>;
 }) {
   const { avaliacao } = await searchParams;
-  const { supabase, organizationId } = await workspaceData();
-  const { data: auth } = await supabase.auth.getUser();
+  const { supabase, organizationId, userId } = await workspaceData();
   const { data: exams } = await supabase
     .from("exams")
     .select("id,class_id,title,subject,total_questions,classes(name)")
@@ -61,7 +60,7 @@ export default async function CorrectionUploadPage({
       <div className="mt-8">
         <UploadPanel
           organizationId={organizationId}
-          userId={auth.user!.id}
+          userId={userId}
           exams={options}
           initialExamId={avaliacao}
         />

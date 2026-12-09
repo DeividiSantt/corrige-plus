@@ -3,7 +3,7 @@ import { z } from "zod";
 import { workspaceData } from "@/features/workspace/data";
 import { ANSWER_SHEET_BUCKET } from "@/features/correction/config";
 import { validateExamClassAssignment } from "@/features/correction/exam-class-assignment";
-import { OpenAIReaderError, readAnswerSheet } from "@/features/correction/openai-reader.server";
+import { configuredAnswerReader, OpenAIReaderError, readAnswerSheet } from "@/features/correction/openai-reader.server";
 
 export const runtime = "nodejs";
 export const maxDuration = 240;
@@ -29,6 +29,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Sessão expirada." }, { status: 401 });
   }
   const { supabase, userId, organizationId } = workspace;
+  let readerSource;
+  try {
+    readerSource = configuredAnswerReader();
+  } catch (error) {
+    const readerError = error instanceof OpenAIReaderError
+      ? error
+      : new OpenAIReaderError("ANSWER_READER_INVALID", "O leitor de respostas não está configurado corretamente.", 503);
+    return NextResponse.json({ error: readerError.message, code: readerError.code }, { status: readerError.httpStatus });
+  }
   const { data: file, error: fileError } = await supabase
     .from("processing_files")
     .select("id,batch_id,storage_key,status,attempt_count")
@@ -110,7 +119,7 @@ export async function POST(request: Request) {
   const { data: claimRows, error: claimError } = await supabase.rpc("claim_processing_file", {
     p_processing_file_id: file.id,
     p_retry: parsed.data.reprocess,
-    p_algorithm_version: "openai-visual-v1",
+    p_algorithm_version: `${readerSource}-visual-v1`,
   });
   if (claimError) {
     return NextResponse.json({ error: "Não foi possível reservar este cartão para processamento.", code: "PROCESSING_CLAIM_ERROR" }, { status: 503 });
@@ -162,8 +171,8 @@ export async function POST(request: Request) {
         status,
         ai_read_result: result,
         processed_at: new Date().toISOString(),
-        algorithm_version: "openai-visual-v1",
-        reader_source: "openai",
+        algorithm_version: `${result.reader_source}-visual-v1`,
+        reader_source: result.reader_source,
         qr_status: "not_used",
         qr_strategy: null,
         error_code: null,
@@ -172,7 +181,7 @@ export async function POST(request: Request) {
       })
       .eq("id", file.id);
     if (updateError) {
-      throw new OpenAIReaderError("RESULT_DATABASE_ERROR", "A leitura terminou, mas não foi possível salvar o resultado. Verifique se a migração do leitor OpenAI foi aplicada.", 503);
+      throw new OpenAIReaderError("RESULT_DATABASE_ERROR", "A leitura terminou, mas não foi possível salvar o resultado. Verifique se as migrações do leitor de IA foram aplicadas.", 503);
     }
     return NextResponse.json({
       ...result,
@@ -183,13 +192,13 @@ export async function POST(request: Request) {
     const readerError = error instanceof OpenAIReaderError
       ? error
       : new OpenAIReaderError("PROCESSING_ERROR", "Não foi possível concluir a leitura. Tente novamente.", 502);
-    console.error("OpenAI answer-sheet reading failed", { processingFileId: file.id, code: readerError.code });
+    console.error("AI answer-sheet reading failed", { processingFileId: file.id, readerSource, code: readerError.code });
     await supabase.from("processing_files").update({
       status: "failed",
       processed_at: new Date().toISOString(),
       error_code: readerError.code,
       error_message: readerError.message,
-      reader_source: "openai",
+      reader_source: readerSource,
     }).eq("id", file.id);
     return NextResponse.json({ error: readerError.message, code: readerError.code }, { status: readerError.httpStatus });
   }
