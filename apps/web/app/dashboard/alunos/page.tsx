@@ -4,8 +4,10 @@ import { StudentImporter } from "@/features/workspace/student-importer";
 import { MultiClassImporter } from "@/features/workspace/multi-class-importer";
 
 export default async function StudentsPage({ searchParams }: { searchParams: Promise<{ turma?: string }> }) {
-  const { turma } = await searchParams; const { supabase, organizationId } = await workspaceData();
-  const { data: classes } = await supabase.from("classes").select("id,name").eq("organization_id", organizationId).eq("status", "active");
+  const { turma } = await searchParams; const { supabase, organizationId, userId, profile } = await workspaceData();
+  // Professores vinculados veem outras turmas em modo leitura; aqui só entram as editáveis.
+  const editableClasses = profile.role === "organization_admin" || profile.role === "platform_admin" ? {} : { created_by: userId };
+  const { data: classes } = await supabase.from("classes").select("id,name").eq("organization_id", organizationId).match(editableClasses).eq("status", "active");
   const { data: students } = turma
     ? await supabase
       .from("students")

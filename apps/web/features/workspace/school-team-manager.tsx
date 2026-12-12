@@ -9,7 +9,7 @@ import { inviteTeacherAction, type SchoolInvitationActionState } from "@/feature
 
 const initialState: SchoolInvitationActionState = { status: "idle" };
 
-export function SchoolTeamManager() {
+export function SchoolTeamManager({ classes = [] }: { classes?: { id: string; name: string; grade: string }[] }) {
   const [state, formAction] = useActionState(inviteTeacherAction, initialState);
 
   return (
@@ -45,6 +45,26 @@ export function SchoolTeamManager() {
           <Input id="teacherEmail" name="email" type="email" inputMode="email" autoComplete="email" placeholder="professor@escola.com.br" aria-invalid={Boolean(state.fieldErrors?.email)} />
           {state.fieldErrors?.email?.[0] && <p className="text-sm font-medium text-danger">{state.fieldErrors.email[0]}</p>}
         </div>
+        <div className="space-y-2">
+          <Label htmlFor="teacherSubjects">Matérias (opcional)</Label>
+          <Input id="teacherSubjects" name="subjects" placeholder="Ex.: Matemática, Ciências" aria-invalid={Boolean(state.fieldErrors?.subjects)} />
+          {state.fieldErrors?.subjects?.[0] && <p className="text-sm font-medium text-danger">{state.fieldErrors.subjects[0]}</p>}
+        </div>
+        {classes.length > 0 && (
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium">Turmas (opcional)</legend>
+            <p className="text-xs text-muted-foreground">O professor verá os alunos e resultados dessas turmas assim que aceitar o convite.</p>
+            <div className="max-h-48 space-y-1 overflow-y-auto rounded-lg border border-border p-2">
+              {classes.map((item) => (
+                <label key={item.id} className="flex min-h-9 items-center gap-2 rounded px-2 text-sm hover:bg-surface">
+                  <input type="checkbox" name="classIds" value={item.id} className="size-4 accent-[var(--primary)]" />
+                  <span>{item.name}</span>
+                  <span className="text-xs text-muted-foreground">{item.grade}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
         <Button type="submit" className="w-full">
           <PaperPlaneTiltIcon weight="bold" aria-hidden="true" />
           Enviar convite

@@ -25,6 +25,7 @@ export const workspaceData = cache(async function workspaceData() {
       .from("organization_memberships")
       .select("organization_id,full_name,role,organizations(name,kind)")
       .eq("user_id", userId)
+      .eq("status", "active")
       .order("created_at"),
   ]);
   if (!profile) throw new Error("Instituição não encontrada.");

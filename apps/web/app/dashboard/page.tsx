@@ -13,6 +13,7 @@ import {
   ScanIcon,
   SignOutIcon,
   StudentIcon,
+  TargetIcon,
   UploadSimpleIcon,
   WarningCircleIcon,
 } from "@phosphor-icons/react/dist/ssr";
@@ -25,6 +26,7 @@ const navigation = [
   { label: "Turmas", href: "/dashboard/turmas", icon: BooksIcon },
   { label: "Alunos", href: "/dashboard/alunos", icon: StudentIcon },
   { label: "Desempenho", href: "/dashboard/desempenho" as Route, icon: ChartBarIcon },
+  { label: "Habilidades", href: "/dashboard/habilidades" as Route, icon: TargetIcon },
   { label: "Acompanhamento", href: "/dashboard/acompanhamento" as Route, icon: BookOpenTextIcon },
   { label: "Avaliações", href: "/dashboard/avaliacoes", icon: ClipboardTextIcon },
   { label: "Corrigir provas", href: "/dashboard/corrigir-provas", icon: ScanIcon },

@@ -8,9 +8,11 @@ import { workspaceData } from "@/features/workspace/data";
 import { DEFAULT_SUBJECTS, mergeSubjectOptions } from "@/features/workspace/subjects";
 
 export default async function ExamsPage() {
-  const { supabase, organizationId } = await workspaceData();
+  const { supabase, organizationId, userId, profile } = await workspaceData();
+  // Professores vinculados veem outras turmas em modo leitura; aqui só entram as editáveis.
+  const editableClasses = profile.role === "organization_admin" || profile.role === "platform_admin" ? {} : { created_by: userId };
   const [{ data: classes }, { data: exams }, { data: customSubjects }] = await Promise.all([
-    supabase.from("classes").select("id,name,subject").eq("organization_id", organizationId).eq("status", "active").order("name"),
+    supabase.from("classes").select("id,name,subject").eq("organization_id", organizationId).match(editableClasses).eq("status", "active").order("name"),
     supabase.from("exams").select("id,title,subject,total_questions,total_score,status,classes(name)").eq("organization_id", organizationId).is("deleted_at", null).order("created_at", { ascending: false }),
     supabase.from("organization_subjects").select("name").eq("organization_id", organizationId).order("name"),
   ]);
