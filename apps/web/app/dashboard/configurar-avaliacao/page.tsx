@@ -4,8 +4,10 @@ import { SetupStepper, type SetupStep } from "@/features/workspace/setup-stepper
 import { workspaceData } from "@/features/workspace/data";
 
 export default async function SetupAssessmentPage() {
-  const { supabase, organizationId } = await workspaceData();
-  const { data: classes } = await supabase.from("classes").select("id,name").eq("organization_id", organizationId).eq("status", "active").is("deleted_at", null).order("created_at", { ascending: false });
+  const { supabase, organizationId, userId, profile } = await workspaceData();
+  // Professores vinculados veem outras turmas em modo leitura; aqui só entram as editáveis.
+  const editableClasses = profile.role === "organization_admin" || profile.role === "platform_admin" ? {} : { created_by: userId };
+  const { data: classes } = await supabase.from("classes").select("id,name").eq("organization_id", organizationId).match(editableClasses).eq("status", "active").is("deleted_at", null).order("created_at", { ascending: false });
   const selectedClass = classes?.[0];
   const { count: studentCount } = selectedClass ? await supabase.from("students").select("id", { count: "exact", head: true }).eq("class_id", selectedClass.id).eq("status", "active").is("deleted_at", null) : { count: 0 };
   const { data: exam } = await supabase.from("exams").select("id,title,class_id,total_questions").eq("organization_id", organizationId).is("deleted_at", null).order("created_at", { ascending: false }).limit(1).maybeSingle();

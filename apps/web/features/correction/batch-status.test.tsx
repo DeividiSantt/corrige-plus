@@ -15,12 +15,12 @@ const baseFile = {
   attempt_count: 1,
   processing_started_at: "2026-07-24T20:00:00.000Z",
   processed_at: "2026-07-24T20:00:05.000Z",
-  answer_sheets: null,
+  ai_read_result: null,
 };
 
 describe("BatchStatus", () => {
   it("oferece reprocessamento para uma falha recuperável", () => {
-    render(<BatchStatus batchId="batch-1" initialFiles={[baseFile]} manualCandidates={[]} />);
+    render(<BatchStatus batchId="batch-1" initialFiles={[baseFile]} />);
 
     expect(screen.getByRole("button", { name: "Reprocessar cartão" })).toBeInTheDocument();
     expect(screen.getByText(/O QR Code não foi localizado/)).toBeInTheDocument();
@@ -31,7 +31,6 @@ describe("BatchStatus", () => {
       <BatchStatus
         batchId="batch-1"
         initialFiles={[{ ...baseFile, status: "completed", error_code: null }]}
-        manualCandidates={[]}
       />,
     );
 

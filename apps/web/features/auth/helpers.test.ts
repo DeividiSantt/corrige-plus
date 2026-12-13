@@ -52,6 +52,9 @@ describe("validação e redirecionamento", () => {
     expect(isPublicAuthPath("/cadastro")).toBe(true);
     expect(isPublicAuthPath("/auth/confirm")).toBe(true);
     expect(isPublicAuthPath("/dashboard")).toBe(false);
+    expect(isPublicAuthPath("/demo")).toBe(true);
+    expect(isPublicAuthPath("/demo/aluno")).toBe(true);
+    expect(isPublicAuthPath("/demonstracao-falsa")).toBe(false);
     expect(isAuthEntryPath("/login")).toBe(true);
     expect(isAuthEntryPath("/atualizar-senha")).toBe(false);
   });

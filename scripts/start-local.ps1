@@ -1,13 +1,12 @@
 param(
-  [string]$NodePath = "C:\Users\janaina\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe",
-  [string]$PythonPath = "C:\Users\janaina\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe"
+  [string]$NodePath = "C:\Users\janaina\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe"
 )
 
 $ErrorActionPreference = "Stop"
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
 $webDirectory = Join-Path $repositoryRoot "apps\web"
-$apiDirectory = Join-Path $repositoryRoot "services\correction-api"
-$apiEnvPath = Join-Path $apiDirectory ".env"
+$webEnvPath = Join-Path $webDirectory ".env.local"
+$legacyEnvPath = Join-Path $repositoryRoot "services\correction-api\.env"
 
 function Get-EnvFileValue {
   param(
@@ -31,27 +30,21 @@ function Get-EnvFileValue {
 }
 
 $occupiedPorts = Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue |
-  Where-Object { $_.LocalPort -in @(3000, 8000) }
+  Where-Object { $_.LocalPort -eq 3000 }
 if ($occupiedPorts) {
   $ports = ($occupiedPorts.LocalPort | Sort-Object -Unique) -join ", "
   throw "As portas $ports ja estao em uso. Encerre os servidores anteriores antes de iniciar o ambiente completo."
 }
 
-$configuredApiKey = Get-EnvFileValue -Path $apiEnvPath -Name "CORRECTION_API_KEY"
-if ($configuredApiKey) {
-  $env:CORRECTION_API_KEY = $configuredApiKey
-} else {
-  $secretBytes = New-Object byte[] 32
-  $randomGenerator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-  $randomGenerator.GetBytes($secretBytes)
-  $randomGenerator.Dispose()
-  $env:CORRECTION_API_KEY = [Convert]::ToBase64String($secretBytes)
+$configuredOpenAIKey = Get-EnvFileValue -Path $webEnvPath -Name "OPENAI_API_KEY"
+if (-not $configuredOpenAIKey) {
+  # Transitional fallback for the existing ignored local file. Never print or copy its secret.
+  $configuredOpenAIKey = Get-EnvFileValue -Path $legacyEnvPath -Name "OPENAI_API_KEY"
 }
-
-$env:ALLOWED_ORIGINS = "http://127.0.0.1:3000"
-$env:APP_ENV = "development"
-$env:NEXT_PUBLIC_CORRECTION_API_URL = "http://127.0.0.1:8000"
-$env:CORRECTION_API_URL = "http://127.0.0.1:8000"
+if ($configuredOpenAIKey) { $env:OPENAI_API_KEY = $configuredOpenAIKey }
+$configuredModel = Get-EnvFileValue -Path $webEnvPath -Name "OPENAI_MODEL"
+if (-not $configuredModel) { $configuredModel = Get-EnvFileValue -Path $legacyEnvPath -Name "OPENAI_MODEL" }
+if ($configuredModel) { $env:OPENAI_MODEL = $configuredModel }
 
 function Start-DetachedCommand {
   param(
@@ -68,12 +61,9 @@ function Start-DetachedCommand {
 }
 
 $webCommand = 'start "" /b "' + $NodePath + '" ".\node_modules\next\dist\bin\next" dev --hostname 127.0.0.1 --port 3000'
-$apiCommand = 'start "" /b "' + $PythonPath + '" -m uvicorn app.main:app --app-dir "' + $apiDirectory + '" --host 127.0.0.1 --port 8000 --env-file "' + (Join-Path $apiDirectory ".env") + '"'
 
 Start-DetachedCommand -WorkingDirectory $webDirectory -CommandLine $webCommand
-Start-DetachedCommand -WorkingDirectory $repositoryRoot -CommandLine $apiCommand
 
 Write-Output "CORRIGE+ iniciado."
 Write-Output "Web: http://127.0.0.1:3000"
-Write-Output "API: http://127.0.0.1:8000/health"
-Write-Output "A chave interna foi reutilizada do .env quando disponivel."
+Write-Output "Leitor OpenAI executado pelo servidor Next.js."
