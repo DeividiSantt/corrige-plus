@@ -51,3 +51,6 @@ tmp-card-*.jpg
 services/correction-api/tests/fixtures/real/
 services/correction-api/.debug/
 supabase/diagnostics/
+
+.vercel
+.env*
