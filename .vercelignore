@@ -1,0 +1,15 @@
+# Só envia para a Vercel o necessário para o build do app (lista de permissão).
+# Evita subir backups, logs, imagens de calibração, .env e afins.
+/*
+!/apps
+!/packages
+!/package.json
+!/pnpm-lock.yaml
+!/pnpm-workspace.yaml
+!/tsconfig.base.json
+
+**/node_modules
+**/.next
+**/.env*
+**/*.log
+**/tsconfig.tsbuildinfo
