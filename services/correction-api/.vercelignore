@@ -1,0 +1,13 @@
+.venv
+.env
+.env.*
+!.env.example
+.tmp
+.debug
+.pytest_cache
+__pycache__
+tests
+scripts
+Dockerfile
+fly.toml
+requirements-dev.txt

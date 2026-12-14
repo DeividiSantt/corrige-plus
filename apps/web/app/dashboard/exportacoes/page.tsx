@@ -5,7 +5,7 @@ export default async function ExportsPage() {
   const { supabase, organizationId } = await workspaceData();
   const { data: sheets } = await supabase
     .from("answer_sheets")
-    .select("id,exam_version_id,score,correct_answers,incorrect_answers,blank_answers,processed_at,status,students(full_name,registration_number,call_number),classes(name),exams(title,subject,exam_date,total_score),detected_answers(question_number,result,correct_answer)")
+    .select("id,exam_version_id,score,correct_answers,incorrect_answers,blank_answers,processed_at,status,result_status,students(full_name,registration_number,call_number),classes(name),exams(title,subject,exam_date,total_score),detected_answers(question_number,result,correct_answer)")
     .eq("organization_id", organizationId)
     .is("deleted_at", null)
     .is("purged_at", null)
