@@ -147,15 +147,20 @@ def _detect_marker_centers(
             )
     # Merge nested contours from every threshold. A marker that is faint under
     # one threshold can then join the other three markers found under another.
+    # Mesma regra de antes (mantém o candidato se estiver longe de todos os já
+    # aceitos), mas com as distâncias calculadas de uma vez pelo numpy: uma foto
+    # comum gera milhares de candidatos e o laço em Python levava ~10 s.
     unique: list[tuple[np.ndarray, float, float]] = []
+    merge_distance = max(8.0, min(width, height) * 0.006)
+    accepted = np.empty((len(candidates), 2), dtype=np.float64)
     for candidate in sorted(candidates, key=lambda item: (item[2], item[1]), reverse=True):
         point = candidate[0]
-        if all(
-            float(np.linalg.norm(point - existing[0]))
-            > max(8.0, min(width, height) * 0.006)
-            for existing in unique
-        ):
-            unique.append(candidate)
+        if unique:
+            deltas = accepted[: len(unique)] - point
+            if not bool((np.sqrt(np.einsum("ij,ij->i", deltas, deltas)) > merge_distance).all()):
+                continue
+        accepted[len(unique)] = point
+        unique.append(candidate)
     if len(unique) < 4:
         return None
     unique = unique[:24]
@@ -179,22 +184,6 @@ def _detect_marker_centers(
         contour = ordered.reshape(4, 1, 2)
         if not cv2.isContourConvex(contour):
             continue
-        page_fits_frame = False
-        for rotation in range(4):
-            page_corners = _page_corners_from_markers(
-                np.roll(ordered, rotation, axis=0), pipeline_config
-            )
-            if (
-                _valid_page_corners(page_corners, detection_image.shape)
-                and float(page_corners[:, 0].min()) >= -width * 0.02
-                and float(page_corners[:, 0].max()) <= width * 1.02
-                and float(page_corners[:, 1].min()) >= -height * 0.02
-                and float(page_corners[:, 1].max()) <= height * 1.02
-            ):
-                page_fits_frame = True
-                break
-        if not page_fits_frame:
-            continue
         area = abs(float(cv2.contourArea(contour)))
         if not image_area * 0.10 <= area <= image_area * 0.95:
             continue
@@ -214,6 +203,26 @@ def _detect_marker_centers(
         )
         marker_quality = sum(item[2] for item in quartet) / 4
         score = math.log(area / image_area) - 0.7 * ratio_penalty + 0.1 * math.log(max(marker_quality, 1e-9))
+        if score <= best_score:
+            continue
+        # Filtros baratos primeiro: a checagem de perspectiva abaixo é a mais
+        # cara e todas precisam passar, então a ordem não muda o resultado.
+        page_fits_frame = False
+        for rotation in range(4):
+            page_corners = _page_corners_from_markers(
+                np.roll(ordered, rotation, axis=0), pipeline_config
+            )
+            if (
+                _valid_page_corners(page_corners, detection_image.shape)
+                and float(page_corners[:, 0].min()) >= -width * 0.02
+                and float(page_corners[:, 0].max()) <= width * 1.02
+                and float(page_corners[:, 1].min()) >= -height * 0.02
+                and float(page_corners[:, 1].max()) <= height * 1.02
+            ):
+                page_fits_frame = True
+                break
+        if not page_fits_frame:
+            continue
         if score > best_score:
             best_score = score
             best_points = ordered
