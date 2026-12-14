@@ -1,10 +1,11 @@
 import { z } from "zod";
-import sharp from "sharp";
 
 const OLLAMA_MAX_IMAGE_EDGE = 1920;
 
 async function prepareOllamaImage(image: Uint8Array): Promise<Uint8Array> {
   try {
+    // Carregado só no leitor local: o binário nativo não existe em todo servidor.
+    const { default: sharp } = await import("sharp");
     const input = Buffer.from(image);
     const metadata = await sharp(input, { failOn: "none" }).metadata();
     if (!metadata.width || !metadata.height || Math.max(metadata.width, metadata.height) <= OLLAMA_MAX_IMAGE_EDGE) {
@@ -239,9 +240,11 @@ export async function readAnswerSheet({
     }
     text = ollamaResponseText(payload);
   } else {
+  const reasoningEffort = process.env.OPENAI_REASONING_EFFORT?.trim().toLowerCase();
   const requestBody = {
     model,
     store: false,
+    ...(reasoningEffort ? { reasoning: { effort: reasoningEffort } } : {}),
     instructions,
     input: [{
       role: "user",

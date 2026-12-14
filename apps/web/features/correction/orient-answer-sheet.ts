@@ -90,6 +90,16 @@ export async function rotateImageFile(file: File, rotation: SheetRotation) {
   return new File([blob], file.name, { type, lastModified: file.lastModified });
 }
 
+// A leitura por IA reduz a imagem internamente; enviar a foto inteira do
+// celular (4000 px, vários MB) só deixa o upload e a leitura mais lentos.
+export const UPLOAD_MAX_EDGE = 2048;
+
 export async function normalizeImageFile(file: File, rotation: SheetRotation) {
-  return rotateImageFile(file, rotation);
+  const image = await loadImage(file);
+  const canvas = rotatedCanvas(image, rotation, UPLOAD_MAX_EDGE);
+  const blob = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((value) => value ? resolve(value) : reject(new Error("Não foi possível preparar a imagem.")), "image/jpeg", 0.9);
+  });
+  const name = file.name.replace(/\.[^.]+$/, "") + ".jpg";
+  return new File([blob], name, { type: "image/jpeg", lastModified: file.lastModified });
 }
