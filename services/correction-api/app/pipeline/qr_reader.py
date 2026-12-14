@@ -220,18 +220,13 @@ def read_qr_progressive(
     config: PipelineConfig,
 ) -> QRReadResult:
     state = _ReadState()
-    original_result = _read_stage(original, "original", state, config, include_crop=False)
+    # O cartão endireitado é menor e é onde o QR costuma ser lido. Cada tentativa
+    # na foto original (4K) custa ~0,5 s, então ela só é usada se esta falhar.
     if normalized is not None:
-        normalized_result = _read_stage(
-            normalized,
-            "normalized",
-            state,
-            config,
-            include_crop=True,
-            expected_token=original_result.token if original_result else None,
-        )
+        normalized_result = _read_stage(normalized, "normalized", state, config, include_crop=True)
         if normalized_result:
             return normalized_result
+    original_result = _read_stage(original, "original", state, config, include_crop=False)
     if original_result:
         return replace(original_result, attempts=state.attempts)
 
