@@ -4,9 +4,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowClockwiseIcon } from "@phosphor-icons/react";
 import { createClient } from "@/lib/supabase/client";
-import { canReprocessFile, correctionErrorMessages } from "@/features/correction/qr-errors";
+import { canIdentifyStudentManually, canReprocessFile, correctionErrorMessages } from "@/features/correction/qr-errors";
 import { CorrectionLoader } from "./correction-loader";
-import { createAIReadingPdf, type AIReadResult } from "./ai-reading-report";
+import { ManualStudentIdentification, type ManualStudentCandidate } from "./manual-student-identification";
 
 type FileRow = {
   id: string;
@@ -21,7 +21,10 @@ type FileRow = {
   attempt_count: number;
   processing_started_at: string | null;
   processed_at: string | null;
-  ai_read_result: AIReadResult | null;
+  answer_sheets:
+    | { score: number | null; students: { full_name: string } | { full_name: string }[] | null }
+    | { score: number | null; students: { full_name: string } | { full_name: string }[] | null }[]
+    | null;
 };
 
 const labels: Record<string, string> = {
@@ -34,16 +37,16 @@ const labels: Record<string, string> = {
   purged: "Excluído",
 };
 
-export function BatchStatus({ batchId, initialFiles }: { batchId: string; initialFiles: FileRow[] }) {
+export function BatchStatus({ batchId, initialFiles, manualCandidates }: { batchId: string; initialFiles: FileRow[]; manualCandidates: ManualStudentCandidate[] }) {
   const [files, setFiles] = useState(initialFiles);
+  const [availableCandidates, setAvailableCandidates] = useState(manualCandidates);
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState("");
-  const [exporting, setExporting] = useState(false);
   const refresh = useCallback(async () => {
     const supabase = createClient();
     const { data } = await supabase
       .from("processing_files")
-      .select("id,file_name,status,error_code,error_message,confidence,algorithm_version,qr_status,qr_strategy,attempt_count,processing_started_at,processed_at,ai_read_result")
+      .select("id,file_name,status,error_code,error_message,confidence,algorithm_version,qr_status,qr_strategy,attempt_count,processing_started_at,processed_at,answer_sheets(score,students(full_name))")
       .eq("batch_id", batchId)
       .order("created_at");
     if (data) setFiles(data as FileRow[]);
@@ -76,31 +79,9 @@ export function BatchStatus({ batchId, initialFiles }: { batchId: string; initia
     }
   }
 
-  async function exportAIReport() {
-    setExporting(true);
-    try {
-      const supabase = createClient();
-      const { data, error } = await supabase
-        .from("processing_batches")
-        .select("exams(title),classes(name)")
-        .eq("id", batchId)
-        .single();
-      if (error) throw new Error("Não foi possível carregar os dados do lote.");
-      const exam = Array.isArray(data.exams) ? data.exams[0] : data.exams;
-      const classroom = Array.isArray(data.classes) ? data.classes[0] : data.classes;
-      const { data: currentFiles, error: filesError } = await supabase
-        .from("processing_files")
-        .select("file_name,status,error_message,ai_read_result")
-        .eq("batch_id", batchId)
-        .order("created_at");
-      if (filesError || !currentFiles?.length) throw new Error("Não foi possível carregar as leituras deste lote.");
-      createAIReadingPdf(currentFiles as Parameters<typeof createAIReadingPdf>[0], `${classroom?.name || "Turma"} · ${exam?.title || "Avaliação"}`)
-        .save("relatorio-leitura-ia.pdf");
-    } catch (error) {
-      setFeedback(error instanceof Error ? error.message : "Não foi possível exportar o relatório.");
-    } finally {
-      setExporting(false);
-    }
+  async function completedManualIdentification(answerSheetId: string) {
+    setAvailableCandidates((current) => current.filter((candidate) => candidate.answerSheetId !== answerSheetId));
+    await refresh();
   }
 
   const finished = files.length > 0 && files.every((file) => ["completed", "review_required", "failed", "expired", "purged"].includes(file.status));
@@ -130,16 +111,6 @@ export function BatchStatus({ batchId, initialFiles }: { batchId: string; initia
           {feedback}
         </p>
       )}
-      <div className="flex justify-end">
-        <button
-          type="button"
-          onClick={() => void exportAIReport()}
-          disabled={exporting || files.length === 0}
-          className="inline-flex min-h-11 items-center justify-center rounded-lg bg-primary px-4 text-sm font-semibold text-white transition-colors hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {exporting ? "Preparando PDF…" : "Exportar leitura da IA em PDF"}
-        </button>
-      </div>
       {counts.active > 0 && <CorrectionLoader activeCount={counts.active} />}
       <section className="rounded-xl border bg-background p-5">
         <div className="flex items-center justify-between gap-4">
@@ -162,17 +133,16 @@ export function BatchStatus({ batchId, initialFiles }: { batchId: string; initia
 
       <section className="divide-y rounded-xl border bg-background">
         {files.map((file) => {
-          const reading = file.ai_read_result;
+          const sheet = Array.isArray(file.answer_sheets) ? file.answer_sheets[0] : file.answer_sheets;
+          const student = Array.isArray(sheet?.students) ? sheet.students[0] : sheet?.students;
           return (
             <article key={file.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
               <div className="min-w-0 flex-1">
                 <p className="truncate font-semibold">{file.file_name}</p>
                 <p className="text-sm text-muted-foreground">
-                  {reading?.student_name || (reading?.name_status === "ambiguous" ? "Nome ambíguo" : "Nome não identificado")}
-                  {typeof reading?.preliminary_score === "number" ? ` · Nota preliminar ${reading.preliminary_score.toFixed(2)}` : ""}
+                  {student?.full_name || "Aluno ainda não identificado"}
+                  {typeof sheet?.score === "number" ? ` · Nota ${sheet.score.toFixed(2)}` : ""}
                 </p>
-                {reading && <p className="mt-1 text-xs text-muted-foreground">{reading.answers.map((answer) => `${answer.question_number}: ${answer.answer || (answer.status === "blank" ? "em branco" : "revisar")}`).join(" · ")}</p>}
-                {reading?.status === "review_required" && <p className="mt-1 text-xs font-semibold text-amber-700">Confira as respostas incertas antes de usar este resultado.</p>}
                 {(file.error_message || file.error_code) && (
                   <p className="mt-1 text-sm text-danger">
                     {file.error_message ||
@@ -204,6 +174,13 @@ export function BatchStatus({ batchId, initialFiles }: { batchId: string; initia
                     {retryingId === file.id ? "Reprocessando…" : "Reprocessar cartão"}
                   </button>
                 )}
+                {canIdentifyStudentManually(file.status, file.error_code) && (
+                  <ManualStudentIdentification
+                    processingFileId={file.id}
+                    candidates={availableCandidates}
+                    onCompleted={completedManualIdentification}
+                  />
+                )}
                 {file.status === "failed" && !canReprocessFile(file.status, file.error_code) && (
                   <Link
                     href="/dashboard/corrigir-provas"
@@ -221,7 +198,11 @@ export function BatchStatus({ batchId, initialFiles }: { batchId: string; initia
         })}
       </section>
 
-      {counts.review > 0 && <p className="text-sm text-muted-foreground">Os cartões em revisão estão marcados acima. Confira as leituras no PDF antes de usar qualquer resposta.</p>}
+      {counts.review > 0 && (
+        <Link href="/dashboard/revisao" className="inline-flex min-h-11 items-center rounded-lg bg-primary px-4 font-semibold text-white">
+          Abrir revisão manual
+        </Link>
+      )}
     </div>
   );
 }

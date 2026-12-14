@@ -1,17 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { hasMinimumSheetResolution } from "./config";
+import { hasMinimumImageResolution } from "./config";
 
-describe("oriented answer-sheet dimensions", () => {
-  it("accepts the configured minimum in portrait orientation", () => {
-    expect(hasMinimumSheetResolution(800, 1000)).toBe(true);
+describe("hasMinimumImageResolution", () => {
+  it("tolera uma diferença de um pixel em cada dimensão", () => {
+    expect(hasMinimumImageResolution(899, 1200)).toBe(true);
+    expect(hasMinimumImageResolution(900, 1199)).toBe(true);
+    expect(hasMinimumImageResolution(899, 1199)).toBe(true);
   });
 
-  it("accepts the comparison photo after rotation", () => {
-    expect(hasMinimumSheetResolution(899, 1599)).toBe(true);
-  });
-
-  it("continues rejecting images below the configured floor", () => {
-    expect(hasMinimumSheetResolution(799, 1599)).toBe(false);
-    expect(hasMinimumSheetResolution(1599, 899)).toBe(false);
+  it("continua rejeitando imagens mais de um pixel abaixo do mínimo", () => {
+    expect(hasMinimumImageResolution(898, 1200)).toBe(false);
+    expect(hasMinimumImageResolution(900, 1198)).toBe(false);
+    expect(hasMinimumImageResolution(899, 1198)).toBe(false);
   });
 });

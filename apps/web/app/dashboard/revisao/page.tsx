@@ -6,6 +6,7 @@ const issueLabels: Record<string, string> = {
   low_confidence: "Resposta não identificada com segurança",
   unreadable: "Não foi possível ler a resposta",
   openai_review: "Conferir resposta da IA",
+  uncertain: "Leitura incerta",
   qr_unreadable: "QR Code não identificado",
   qr_not_detected: "QR Code não localizado",
   qr_detected_not_decoded: "QR Code localizado, mas ilegível",

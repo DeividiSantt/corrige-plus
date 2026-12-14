@@ -17,14 +17,12 @@ import {
   ACCEPTED_IMAGE_TYPES,
   ANSWER_SHEET_BUCKET,
   formatFileSize,
+  hasMinimumImageResolution,
   MAX_FILES_PER_BATCH,
   MAX_FILE_SIZE_BYTES,
-  hasMinimumSheetResolution,
-  MIN_IMAGE_HEIGHT,
-  MIN_IMAGE_WIDTH,
+  MIN_ACCEPTED_IMAGE_HEIGHT,
+  MIN_ACCEPTED_IMAGE_WIDTH,
 } from "./config";
-import { detectAnswerSheetOrientation, normalizeImageFile, rotateImageFile } from "./orient-answer-sheet";
-import type { SheetRotation } from "./sheet-orientation";
 
 type ExamOption = {
   id: string;
@@ -39,14 +37,11 @@ type SelectedFile = {
   file: File;
   preview: string;
   error?: string;
-  orientation: "automatic" | "manual";
-  rotation: SheetRotation;
-  orientationConfirmed: boolean;
   status: "ready" | "uploading" | "uploaded" | "processing" | "processed" | "failed";
 };
 
-// Cada leitura roda numa função separada da Vercel, então várias fotos podem
-// ser lidas ao mesmo tempo. O limite evita estourar a cota de requisições da IA.
+// O corretor OpenCV roda como função da Vercel: cada cartão ganha uma
+// instância própria, então vários podem ser lidos ao mesmo tempo.
 const MAX_CONCURRENT_CORRECTIONS = 4;
 
 async function imageDimensions(file: File) {
@@ -65,7 +60,7 @@ async function imageDimensions(file: File) {
   });
 }
 
-async function validateFile(file: File, checkDimensions = true) {
+async function validateFile(file: File) {
   if (!file.size) return "O arquivo está vazio.";
   const extension = `.${file.name.split(".").pop()?.toLowerCase()}`;
   if (
@@ -76,11 +71,9 @@ async function validateFile(file: File, checkDimensions = true) {
   }
   if (file.size > MAX_FILE_SIZE_BYTES) return "Esta imagem ultrapassa o limite de 12 MB.";
   try {
-    if (checkDimensions) {
-      const dimensions = await imageDimensions(file);
-      if (!hasMinimumSheetResolution(dimensions.width, dimensions.height)) {
-        return `A resolução é muito baixa. Use pelo menos ${MIN_IMAGE_WIDTH} × ${MIN_IMAGE_HEIGHT} px.`;
-      }
+    const dimensions = await imageDimensions(file);
+    if (!hasMinimumImageResolution(dimensions.width, dimensions.height)) {
+      return `A resolução é muito baixa. Use pelo menos ${MIN_ACCEPTED_IMAGE_WIDTH} × ${MIN_ACCEPTED_IMAGE_HEIGHT} px.`;
     }
   } catch (error) {
     return error instanceof Error ? error.message : "O arquivo não é uma imagem válida.";
@@ -111,7 +104,7 @@ export function UploadPanel({
   const cameraInput = useRef<HTMLInputElement>(null);
   const exam = exams.find((item) => item.id === examId);
   const selectedClass = exam?.classes.find((item) => item.id === classId);
-  const validFiles = useMemo(() => files.filter((item) => !item.error && item.orientationConfirmed), [files]);
+  const validFiles = useMemo(() => files.filter((item) => !item.error), [files]);
 
   async function addFiles(list: FileList | File[]) {
     const incoming = Array.from(list);
@@ -121,38 +114,15 @@ export function UploadPanel({
     }
     const existingNames = new Set(files.map((item) => item.file.name.toLowerCase()));
     const additions: SelectedFile[] = [];
-    setMessage(`Analisando orientação local de ${incoming.length} imagem(ns)…`);
-    for (const [index, file] of incoming.entries()) {
-      setMessage(`Analisando orientação: ${index + 1}/${incoming.length}…`);
+    for (const file of incoming) {
       const duplicate = existingNames.has(file.name.toLowerCase());
-      let error = duplicate ? "Já existe um arquivo com este nome no lote." : await validateFile(file, false);
-      let preparedFile = file;
-      let orientation: SelectedFile["orientation"] = "manual";
-      let rotation: SheetRotation = 0;
-      let orientationConfirmed = false;
-      if (!error) {
-        try {
-          const decision = await detectAnswerSheetOrientation(file);
-          if (decision.status === "automatic") {
-            rotation = decision.rotation;
-            preparedFile = await normalizeImageFile(file, rotation);
-            error = await validateFile(preparedFile);
-            orientation = "automatic";
-            orientationConfirmed = !error;
-          }
-        } catch (orientationError) {
-          error = orientationError instanceof Error ? orientationError.message : "Não foi possível analisar a orientação desta imagem.";
-        }
-      }
+      const error = duplicate ? "Já existe um arquivo com este nome no lote." : await validateFile(file);
       existingNames.add(file.name.toLowerCase());
       additions.push({
         id: crypto.randomUUID(),
-        file: preparedFile,
-        preview: URL.createObjectURL(preparedFile),
+        file,
+        preview: URL.createObjectURL(file),
         error,
-        orientation,
-        rotation,
-        orientationConfirmed,
         status: "ready",
       });
     }
@@ -166,41 +136,6 @@ export function UploadPanel({
       if (target) URL.revokeObjectURL(target.preview);
       return current.filter((item) => item.id !== id);
     });
-  }
-
-  async function rotateManualImage(id: string) {
-    const current = files.find((item) => item.id === id);
-    if (!current) return;
-    try {
-      const rotated = await rotateImageFile(current.file, 90);
-      const preview = URL.createObjectURL(rotated);
-      URL.revokeObjectURL(current.preview);
-      setFiles((items) => items.map((item) => item.id === id
-        ? { ...item, file: rotated, preview, orientation: "manual", rotation: ((item.rotation + 90) % 360) as SheetRotation, orientationConfirmed: false, error: undefined }
-        : item));
-    } catch (error) {
-      setFiles((items) => items.map((item) => item.id === id
-        ? { ...item, error: error instanceof Error ? error.message : "Não foi possível girar a imagem." }
-        : item));
-    }
-  }
-
-  async function confirmManualOrientation(id: string) {
-    const current = files.find((item) => item.id === id);
-    if (!current) return;
-    try {
-      const normalized = await normalizeImageFile(current.file, 0);
-      const error = await validateFile(normalized);
-      const preview = URL.createObjectURL(normalized);
-      URL.revokeObjectURL(current.preview);
-      setFiles((items) => items.map((item) => item.id === id
-        ? { ...item, file: normalized, preview, error, orientationConfirmed: !error }
-        : item));
-    } catch (error) {
-      setFiles((items) => items.map((item) => item.id === id
-        ? { ...item, error: error instanceof Error ? error.message : "Não foi possível normalizar esta imagem." }
-        : item));
-    }
   }
 
   async function upload() {
@@ -227,10 +162,9 @@ export function UploadPanel({
       return;
     }
 
-    const examId = exam.id;
-    const batchId = batch.id;
-    // Cada foto é enviada e já entra na correção, sem esperar as demais.
-    async function uploadOne(selected: SelectedFile) {
+    let failures = 0;
+    const dispatchQueue: { selectedId: string; processingFileId: string }[] = [];
+    for (const selected of validFiles) {
       setFiles((current) =>
         current.map((item) => (item.id === selected.id ? { ...item, status: "uploading" } : item)),
       );
@@ -239,7 +173,7 @@ export function UploadPanel({
       const { data: record, error: recordError } = await supabase
         .from("processing_files")
         .insert({
-          batch_id: batchId,
+          batch_id: batch.id,
           file_name: selected.file.name,
           file_hash: hash,
           status: "waiting",
@@ -247,6 +181,7 @@ export function UploadPanel({
         .select("id")
         .single();
       if (recordError || !record) {
+        failures += 1;
         setFiles((current) =>
           current.map((item) =>
             item.id === selected.id
@@ -254,14 +189,15 @@ export function UploadPanel({
               : item,
           ),
         );
-        return false;
+        continue;
       }
       const extension = selected.file.name.split(".").pop()?.toLowerCase() === "png" ? "png" : "jpg";
-      const storageKey = `${organizationId}/${userId}/${examId}/${batchId}/${record.id}.${extension}`;
+      const storageKey = `${organizationId}/${userId}/${exam.id}/${batch.id}/${record.id}.${extension}`;
       const { error: uploadError } = await supabase.storage
         .from(ANSWER_SHEET_BUCKET)
         .upload(storageKey, selected.file, { contentType: selected.file.type, upsert: false });
       if (uploadError) {
+        failures += 1;
         await supabase
           .from("processing_files")
           .update({ status: "failed", error_code: "UPLOAD_FAILED", error_message: uploadError.message })
@@ -271,14 +207,16 @@ export function UploadPanel({
             item.id === selected.id ? { ...item, status: "failed", error: "Falha ao enviar. Tente novamente." } : item,
           ),
         );
-        return false;
+        continue;
       }
       await supabase.from("processing_files").update({ storage_key: storageKey, status: "waiting" }).eq("id", record.id);
       setFiles((current) =>
         current.map((item) => (item.id === selected.id ? { ...item, status: "uploaded" } : item)),
       );
-      return record.id as string;
+      dispatchQueue.push({ selectedId: selected.id, processingFileId: record.id });
     }
+    const dispatchResults: boolean[] = [];
+    let nextDispatchIndex = 0;
     async function dispatchOne({ selectedId, processingFileId }: { selectedId: string; processingFileId: string }) {
         setFiles((current) =>
           current.map((item) => (item.id === selectedId ? { ...item, status: "processing" } : item)),
@@ -307,23 +245,20 @@ export function UploadPanel({
           return false;
         }
     }
-    let nextIndex = 0;
-    const results: boolean[] = [];
-    async function worker() {
-      while (nextIndex < validFiles.length) {
-        const currentIndex = nextIndex;
-        nextIndex += 1;
-        const selected = validFiles[currentIndex];
-        const processingFileId = await uploadOne(selected);
-        results[currentIndex] = processingFileId
-          ? await dispatchOne({ selectedId: selected.id, processingFileId })
-          : false;
+    async function dispatchWorker() {
+      while (nextDispatchIndex < dispatchQueue.length) {
+        const currentIndex = nextDispatchIndex;
+        nextDispatchIndex += 1;
+        dispatchResults[currentIndex] = await dispatchOne(dispatchQueue[currentIndex]);
       }
     }
     await Promise.all(
-      Array.from({ length: Math.min(MAX_CONCURRENT_CORRECTIONS, validFiles.length) }, () => worker()),
+      Array.from(
+        { length: Math.min(MAX_CONCURRENT_CORRECTIONS, dispatchQueue.length) },
+        () => dispatchWorker(),
+      ),
     );
-    const failures = results.filter((accepted) => !accepted).length;
+    failures += dispatchResults.filter((accepted) => !accepted).length;
     setMessage(
       failures
         ? `${validFiles.length - failures} cartões enviados para correção; ${failures} precisam de atenção.`
@@ -338,8 +273,8 @@ export function UploadPanel({
       <section className="rounded-xl bg-primary-soft p-5">
         <h2 className="font-bold text-primary">Antes de fotografar</h2>
         <p className="mt-2 max-w-3xl text-sm text-foreground">
-          Fotografe o cartão inteiro, mantenha os quatro marcadores visíveis, evite sombras e
-          reflexos e deixe o celular paralelo ao papel. A orientação será analisada localmente.
+          Fotografe o cartão inteiro, mantenha os quatro marcadores e o QR Code visíveis, evite
+          sombras e reflexos e deixe o celular paralelo ao papel.
         </p>
       </section>
 
@@ -348,15 +283,15 @@ export function UploadPanel({
         className="rounded-xl border border-primary/20 bg-primary-soft/50 p-4"
       >
         <p className="font-semibold text-foreground">
-          A primeira correção pode levar um pouco mais de tempo
+          A API pode levar até 2 minutos para acordar
         </p>
         <p className="mt-1 text-sm text-muted-foreground">
-          Se o serviço ficou alguns minutos sem uso, ele precisa ser ativado antes de começar.
-          Depois, os cartões serão analisados em uma fila controlada para evitar falhas por demora; você poderá acompanhar o andamento nesta tela.
+          Se estiver dormindo, o site tentará acordá-la automaticamente por até 2 minutos.
+          Depois, os cartões seguem em uma fila controlada; acompanhe o andamento nesta tela.
         </p>
         {submitting && (
           <p className="mt-2 text-sm font-medium text-primary">
-            Preparando o lote e enviando as imagens… isso pode levar alguns instantes.
+            Enviando as imagens e aguardando a API, se necessário… a inicialização pode levar até 2 minutos.
           </p>
         )}
       </section>
@@ -447,23 +382,6 @@ export function UploadPanel({
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold">{item.file.name}</p>
                   <p className="text-sm text-muted-foreground">{formatFileSize(item.file.size)}</p>
-                  {item.orientation === "automatic" && <p className="mt-1 text-sm font-medium text-success">Orientação corrigida automaticamente</p>}
-                  {item.orientation === "automatic" && !item.error && <button type="button" onClick={() => void rotateManualImage(item.id)} disabled={submitting} className="mt-1 min-h-9 rounded-lg border px-3 text-sm font-semibold">Corrigir rotação manualmente</button>}
-                  {item.orientation === "manual" && item.orientationConfirmed && (
-                    <div className="mt-1 flex flex-wrap items-center gap-2">
-                      <p className="text-sm font-medium text-success">Orientação confirmada manualmente</p>
-                      <button type="button" onClick={() => void rotateManualImage(item.id)} disabled={submitting} className="min-h-9 rounded-lg border px-3 text-sm font-semibold">Girar 90°</button>
-                    </div>
-                  )}
-                  {item.orientation === "manual" && !item.orientationConfirmed && !item.error && (
-                    <div className="mt-2 space-y-2">
-                      <p className="text-sm font-medium text-warning">Não foi possível confirmar a orientação com segurança. Gire a prévia até o cartão ficar em pé e confirme.</p>
-                      <div className="flex flex-wrap gap-2">
-                        <button type="button" onClick={() => void rotateManualImage(item.id)} disabled={submitting} className="min-h-9 rounded-lg border px-3 text-sm font-semibold">Girar 90°</button>
-                        <button type="button" onClick={() => void confirmManualOrientation(item.id)} disabled={submitting} className="min-h-9 rounded-lg bg-primary px-3 text-sm font-semibold text-white">Confirmar orientação</button>
-                      </div>
-                    </div>
-                  )}
                   {item.error && <p className="mt-1 text-sm font-medium text-danger">{item.error}</p>}
                   {item.status === "uploaded" && <p className="mt-1 flex items-center gap-1 text-sm font-medium text-success"><CheckCircleIcon /> Enviado</p>}
                   {item.status === "uploading" && <p className="mt-1 text-sm font-medium text-info">Enviando…</p>}
