@@ -45,10 +45,9 @@ type SelectedFile = {
   status: "ready" | "uploading" | "uploaded" | "processing" | "processed" | "failed";
 };
 
-// O leitor de cartões executa visão computacional e pode levar alguns segundos
-// por foto. Limitar a fila evita que um lote grande deixe requisições paradas
-// por tempo suficiente para atingir o timeout do serviço.
-const MAX_CONCURRENT_CORRECTIONS = 1;
+// Cada leitura roda numa função separada da Vercel, então várias fotos podem
+// ser lidas ao mesmo tempo. O limite evita estourar a cota de requisições da IA.
+const MAX_CONCURRENT_CORRECTIONS = 4;
 
 async function imageDimensions(file: File) {
   return new Promise<{ width: number; height: number }>((resolve, reject) => {
@@ -228,9 +227,10 @@ export function UploadPanel({
       return;
     }
 
-    let failures = 0;
-    const dispatchQueue: { selectedId: string; processingFileId: string }[] = [];
-    for (const selected of validFiles) {
+    const examId = exam.id;
+    const batchId = batch.id;
+    // Cada foto é enviada e já entra na correção, sem esperar as demais.
+    async function uploadOne(selected: SelectedFile) {
       setFiles((current) =>
         current.map((item) => (item.id === selected.id ? { ...item, status: "uploading" } : item)),
       );
@@ -239,7 +239,7 @@ export function UploadPanel({
       const { data: record, error: recordError } = await supabase
         .from("processing_files")
         .insert({
-          batch_id: batch.id,
+          batch_id: batchId,
           file_name: selected.file.name,
           file_hash: hash,
           status: "waiting",
@@ -247,7 +247,6 @@ export function UploadPanel({
         .select("id")
         .single();
       if (recordError || !record) {
-        failures += 1;
         setFiles((current) =>
           current.map((item) =>
             item.id === selected.id
@@ -255,15 +254,14 @@ export function UploadPanel({
               : item,
           ),
         );
-        continue;
+        return false;
       }
       const extension = selected.file.name.split(".").pop()?.toLowerCase() === "png" ? "png" : "jpg";
-      const storageKey = `${organizationId}/${userId}/${exam.id}/${batch.id}/${record.id}.${extension}`;
+      const storageKey = `${organizationId}/${userId}/${examId}/${batchId}/${record.id}.${extension}`;
       const { error: uploadError } = await supabase.storage
         .from(ANSWER_SHEET_BUCKET)
         .upload(storageKey, selected.file, { contentType: selected.file.type, upsert: false });
       if (uploadError) {
-        failures += 1;
         await supabase
           .from("processing_files")
           .update({ status: "failed", error_code: "UPLOAD_FAILED", error_message: uploadError.message })
@@ -273,16 +271,14 @@ export function UploadPanel({
             item.id === selected.id ? { ...item, status: "failed", error: "Falha ao enviar. Tente novamente." } : item,
           ),
         );
-        continue;
+        return false;
       }
       await supabase.from("processing_files").update({ storage_key: storageKey, status: "waiting" }).eq("id", record.id);
       setFiles((current) =>
         current.map((item) => (item.id === selected.id ? { ...item, status: "uploaded" } : item)),
       );
-      dispatchQueue.push({ selectedId: selected.id, processingFileId: record.id });
+      return record.id as string;
     }
-    const dispatchResults: boolean[] = [];
-    let nextDispatchIndex = 0;
     async function dispatchOne({ selectedId, processingFileId }: { selectedId: string; processingFileId: string }) {
         setFiles((current) =>
           current.map((item) => (item.id === selectedId ? { ...item, status: "processing" } : item)),
@@ -311,20 +307,23 @@ export function UploadPanel({
           return false;
         }
     }
-    async function dispatchWorker() {
-      while (nextDispatchIndex < dispatchQueue.length) {
-        const currentIndex = nextDispatchIndex;
-        nextDispatchIndex += 1;
-        dispatchResults[currentIndex] = await dispatchOne(dispatchQueue[currentIndex]);
+    let nextIndex = 0;
+    const results: boolean[] = [];
+    async function worker() {
+      while (nextIndex < validFiles.length) {
+        const currentIndex = nextIndex;
+        nextIndex += 1;
+        const selected = validFiles[currentIndex];
+        const processingFileId = await uploadOne(selected);
+        results[currentIndex] = processingFileId
+          ? await dispatchOne({ selectedId: selected.id, processingFileId })
+          : false;
       }
     }
     await Promise.all(
-      Array.from(
-        { length: Math.min(MAX_CONCURRENT_CORRECTIONS, dispatchQueue.length) },
-        () => dispatchWorker(),
-      ),
+      Array.from({ length: Math.min(MAX_CONCURRENT_CORRECTIONS, validFiles.length) }, () => worker()),
     );
-    failures += dispatchResults.filter((accepted) => !accepted).length;
+    const failures = results.filter((accepted) => !accepted).length;
     setMessage(
       failures
         ? `${validFiles.length - failures} cartões enviados para correção; ${failures} precisam de atenção.`
