@@ -80,7 +80,9 @@ export function BatchStatus({ batchId, initialFiles, manualCandidates }: { batch
   }
 
   async function completedManualIdentification(answerSheetId: string) {
-    setAvailableCandidates((current) => current.filter((candidate) => candidate.answerSheetId !== answerSheetId));
+    // Continua na lista (em "Já corrigidos") para permitir corrigir um engano.
+    setAvailableCandidates((current) => current.map((candidate) =>
+      candidate.answerSheetId === answerSheetId ? { ...candidate, hasExistingCorrection: true } : candidate));
     await refresh();
   }
 
