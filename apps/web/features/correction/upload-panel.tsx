@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import {
@@ -23,6 +22,7 @@ import {
   MIN_ACCEPTED_IMAGE_HEIGHT,
   MIN_ACCEPTED_IMAGE_WIDTH,
 } from "./config";
+import { readImageFileSize } from "./image-header";
 
 type ExamOption = {
   id: string;
@@ -35,7 +35,6 @@ type ExamOption = {
 type SelectedFile = {
   id: string;
   file: File;
-  preview: string;
   error?: string;
   status: "ready" | "uploading" | "uploaded" | "processing" | "processed" | "failed";
 };
@@ -43,22 +42,6 @@ type SelectedFile = {
 // O corretor OpenCV roda como função da Vercel: cada cartão ganha uma
 // instância própria, então vários podem ser lidos ao mesmo tempo.
 const MAX_CONCURRENT_CORRECTIONS = 4;
-
-async function imageDimensions(file: File) {
-  return new Promise<{ width: number; height: number }>((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const image = new window.Image();
-    image.onload = () => {
-      resolve({ width: image.naturalWidth, height: image.naturalHeight });
-      URL.revokeObjectURL(url);
-    };
-    image.onerror = () => {
-      reject(new Error("O arquivo não é uma imagem válida."));
-      URL.revokeObjectURL(url);
-    };
-    image.src = url;
-  });
-}
 
 async function validateFile(file: File) {
   if (!file.size) return "O arquivo está vazio.";
@@ -71,8 +54,12 @@ async function validateFile(file: File) {
   }
   if (file.size > MAX_FILE_SIZE_BYTES) return "Esta imagem ultrapassa o limite de 12 MB.";
   try {
-    const dimensions = await imageDimensions(file);
-    if (!hasMinimumImageResolution(dimensions.width, dimensions.height)) {
+    const dimensions = await readImageFileSize(file);
+    if (!dimensions) return "O arquivo não é uma imagem válida.";
+    // O cabeçalho traz o tamanho sem a rotação do EXIF: aceita nos dois sentidos.
+    const shortSide = Math.min(dimensions.width, dimensions.height);
+    const longSide = Math.max(dimensions.width, dimensions.height);
+    if (!hasMinimumImageResolution(shortSide, longSide)) {
       return `A resolução é muito baixa. Use pelo menos ${MIN_ACCEPTED_IMAGE_WIDTH} × ${MIN_ACCEPTED_IMAGE_HEIGHT} px.`;
     }
   } catch (error) {
@@ -121,7 +108,6 @@ export function UploadPanel({
       additions.push({
         id: crypto.randomUUID(),
         file,
-        preview: URL.createObjectURL(file),
         error,
         status: "ready",
       });
@@ -131,11 +117,7 @@ export function UploadPanel({
   }
 
   function removeFile(id: string) {
-    setFiles((current) => {
-      const target = current.find((item) => item.id === id);
-      if (target) URL.revokeObjectURL(target.preview);
-      return current.filter((item) => item.id !== id);
-    });
+    setFiles((current) => current.filter((item) => item.id !== id));
   }
 
   async function upload() {
@@ -378,7 +360,8 @@ export function UploadPanel({
           <div className="mt-3 divide-y rounded-xl border bg-background">
             {files.map((item) => (
               <article key={item.id} className="flex items-center gap-4 p-3">
-                <Image src={item.preview} alt="" width={64} height={80} unoptimized className="h-20 w-16 rounded object-cover" />
+                {/* Sem miniatura da foto: no iPhone, desenhar várias fotos grandes derruba a aba. */}
+                <span className="grid h-20 w-16 shrink-0 place-items-center rounded bg-muted text-2xl text-muted-foreground" aria-hidden><ImageIcon /></span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold">{item.file.name}</p>
                   <p className="text-sm text-muted-foreground">{formatFileSize(item.file.size)}</p>
