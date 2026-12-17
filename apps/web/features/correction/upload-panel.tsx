@@ -150,8 +150,23 @@ export function UploadPanel({
       setFiles((current) =>
         current.map((item) => (item.id === selected.id ? { ...item, status: "uploading" } : item)),
       );
-      const digest = await crypto.subtle.digest("SHA-256", await selected.file.arrayBuffer());
-      const hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      let hash: string;
+      try {
+        const digest = await crypto.subtle.digest("SHA-256", await selected.file.arrayBuffer());
+        hash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      } catch {
+        // Alguns aparelhos (fotos na nuvem, galeria Samsung) não deixam ler o
+        // arquivo depois de escolhido: marca só esta foto e segue com as outras.
+        failures += 1;
+        setFiles((current) =>
+          current.map((item) =>
+            item.id === selected.id
+              ? { ...item, status: "failed", error: "Não foi possível ler esta foto no aparelho. Escolha-a de novo." }
+              : item,
+          ),
+        );
+        continue;
+      }
       const { data: record, error: recordError } = await supabase
         .from("processing_files")
         .insert({
@@ -177,7 +192,10 @@ export function UploadPanel({
       const storageKey = `${organizationId}/${userId}/${exam.id}/${batch.id}/${record.id}.${extension}`;
       const { error: uploadError } = await supabase.storage
         .from(ANSWER_SHEET_BUCKET)
-        .upload(storageKey, selected.file, { contentType: selected.file.type, upsert: false });
+        .upload(storageKey, selected.file, { contentType: selected.file.type, upsert: false })
+        .catch((error: unknown) => ({
+          error: { message: error instanceof Error ? error.message : "Falha de rede ao enviar a foto." },
+        }));
       if (uploadError) {
         failures += 1;
         await supabase
@@ -241,6 +259,13 @@ export function UploadPanel({
       ),
     );
     failures += dispatchResults.filter((accepted) => !accepted).length;
+    if (!dispatchQueue.length) {
+      // Nenhuma foto chegou: não deixa um lote vazio "aguardando" na lista.
+      await supabase.from("processing_batches").update({ status: "failed", queued_files: 0 }).eq("id", batch.id);
+      setMessage("Nenhuma foto pôde ser enviada. Confira os avisos abaixo e tente de novo.");
+      setSubmitting(false);
+      return;
+    }
     setMessage(
       failures
         ? `${validFiles.length - failures} cartões enviados para correção; ${failures} precisam de atenção.`
